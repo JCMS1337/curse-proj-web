@@ -43,9 +43,10 @@ async function main() {
     const venuesRes = await db.query('SELECT id, name FROM venues ORDER BY id ASC');
     const photosRes = await db.query(`
       SELECT vp.id, vp.venue_id, v.name as venue_name, vp.photo_url, vp.sort_order,
-             vp.is_real, vp.author, vp.license, vp.source_url
+             vp.is_real, vp.author, l.name as license, vp.source_url
       FROM venue_photos vp
       JOIN venues v ON vp.venue_id = v.id
+      LEFT JOIN licenses l ON vp.license_id = l.id
       ORDER BY vp.venue_id ASC, vp.sort_order ASC, vp.id ASC
     `);
 

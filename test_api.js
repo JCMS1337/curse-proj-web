@@ -218,6 +218,185 @@ async function runTests() {
     });
     console.log(`   Доступ администратора к /api/admin/users: статус ${adminUsersRes.status}, пользователей в системе: ${adminUsersRes.data.data.length}`);
 
+    // 10. Тестирование редактирования профиля и смены пароля (Часть Б)
+    console.log('\n10. Тестирование редактирования профиля и смены пароля...');
+
+    // 10.1. PATCH /api/auth/profile без токена
+    console.log('   10.1. Проверка PATCH /api/auth/profile без токена (ожидаем 401)...');
+    const noTokenProfile = await request({
+      path: '/api/auth/profile',
+      method: 'PATCH',
+    }, { first_name: 'Пётр' });
+    console.log(`   Статус: ${noTokenProfile.status}`);
+    if (noTokenProfile.status !== 401) {
+      throw new Error(`Ожидался статус 401 без токена, получено ${noTokenProfile.status}`);
+    }
+
+    // 10.2. Слишком короткое имя (ожидаем 400)
+    console.log('   10.2. Проверка валидации: слишком короткое имя (ожидаем 400)...');
+    const shortNameRes = await request({
+      path: '/api/auth/profile',
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${teacherToken}` },
+    }, { first_name: 'А' });
+    console.log(`   Статус: ${shortNameRes.status}`);
+    if (shortNameRes.status !== 400) {
+      throw new Error(`Ожидался статус 400 для короткого имени, получено ${shortNameRes.status}`);
+    }
+
+    // 10.3. Несуществующий organization_id (ожидаем 400)
+    console.log('   10.3. Проверка несуществующего organization_id (ожидаем 400)...');
+    const badOrgRes = await request({
+      path: '/api/auth/profile',
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${teacherToken}` },
+    }, { organization_id: 999999 });
+    console.log(`   Статус: ${badOrgRes.status}`);
+    if (badOrgRes.status !== 400) {
+      throw new Error(`Ожидался статус 400 для несуществующего organization_id, получено ${badOrgRes.status}`);
+    }
+
+    // 10.4. Успешное изменение фамилии, имени, отчества и телефона учителя
+    console.log('   10.4. Успешное изменение фамилии, имени, отчества и телефона...');
+    const updateProfileRes = await request({
+      path: '/api/auth/profile',
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${teacherToken}` },
+    }, {
+      last_name: 'Иванов-Северный',
+      first_name: 'Иван',
+      patronymic: 'Петрович',
+      phone: '+7 (913) 999-88-77',
+      organization_id: 4,
+    });
+    console.log(`   Статус: ${updateProfileRes.status}, сообщение: ${updateProfileRes.data.message}`);
+    if (updateProfileRes.status !== 200) {
+      throw new Error(`Ожидался статус 200 при обновлении профиля, получено ${updateProfileRes.status}`);
+    }
+
+    // Проверка через GET /api/auth/me
+    const verifyMeRes = await request({
+      path: '/api/auth/me',
+      method: 'GET',
+      headers: { Authorization: `Bearer ${teacherToken}` },
+    });
+    const updatedUser = verifyMeRes.data.data.user;
+    console.log(`   Проверка GET /api/auth/me: last_name="${updatedUser.last_name}", first_name="${updatedUser.first_name}", patronymic="${updatedUser.patronymic}", full_name="${updatedUser.full_name}"`);
+    if (
+      updatedUser.last_name !== 'Иванов-Северный' ||
+      updatedUser.first_name !== 'Иван' ||
+      updatedUser.patronymic !== 'Петрович' ||
+      updatedUser.full_name !== 'Иванов-Северный Иван Петрович'
+    ) {
+      throw new Error('Данные профиля или собранное full_name не соответствуют ожидаемым');
+    }
+
+    // 10.5. Регистрация без отчества проходит успешно
+    console.log('   10.5. Регистрация нового пользователя без отчества (ожидаем 201)...');
+    const testRegEmail = `test_no_patronymic_${Date.now()}@school.ru`;
+    const regRes = await request({
+      path: '/api/auth/register',
+      method: 'POST',
+    }, {
+      email: testRegEmail,
+      password: 'password123',
+      last_name: 'Соколов',
+      first_name: 'Алексей',
+      patronymic: null,
+      phone: '+7 (913) 777-66-55',
+      organization_id: 1,
+    });
+    console.log(`   Статус регистрации: ${regRes.status}, full_name: "${regRes.data.data.user.full_name}"`);
+    if (regRes.status !== 201 || regRes.data.data.user.full_name !== 'Соколов Алексей') {
+      throw new Error('Ошибка регистрации пользователя без отчества');
+    }
+    // Удаляем временного пользователя
+    const dbInst = require('./src/config/db');
+    await dbInst.query('DELETE FROM users WHERE email = $1', [testRegEmail]);
+
+    // 10.6. PATCH /api/auth/password с неверным текущим паролем
+    console.log('   10.6. Смена пароля с неверным текущим паролем (ожидаем 400)...');
+    const wrongPassRes = await request({
+      path: '/api/auth/password',
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${teacherToken}` },
+    }, {
+      current_password: 'incorrectPassword123',
+      new_password: 'newSecretPassword123',
+    });
+    console.log(`   Статус: ${wrongPassRes.status}, ошибка: "${wrongPassRes.data.error}"`);
+    if (wrongPassRes.status !== 400) {
+      throw new Error(`Ожидался статус 400 при неверном текущем пароле, получено ${wrongPassRes.status}`);
+    }
+
+    // 10.7. Успешная смена пароля
+    console.log('   10.7. Успешная смена пароля на новый...');
+    const changePassRes = await request({
+      path: '/api/auth/password',
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${teacherToken}` },
+    }, {
+      current_password: 'password123',
+      new_password: 'newSecretPassword123',
+    });
+    console.log(`   Статус смены пароля: ${changePassRes.status}`);
+    if (changePassRes.status !== 200) {
+      throw new Error(`Ожидался статус 200 при смене пароля, получено ${changePassRes.status}`);
+    }
+
+    // Вход с новым паролем проходит
+    console.log('   Проверка входа с новым паролем (ожидаем 200)...');
+    const newLoginRes = await request({
+      path: '/api/auth/login',
+      method: 'POST',
+    }, {
+      email: 'teacher@school22.ru',
+      password: 'newSecretPassword123',
+    });
+    console.log(`   Статус: ${newLoginRes.status}`);
+    if (newLoginRes.status !== 200) {
+      throw new Error(`Ожидался статус 200 при входе с новым паролем, получено ${newLoginRes.status}`);
+    }
+
+    // Вход со старым паролем возвращает 401
+    console.log('   Проверка входа со старым паролем (ожидаем 401)...');
+    const oldLoginRes = await request({
+      path: '/api/auth/login',
+      method: 'POST',
+    }, {
+      email: 'teacher@school22.ru',
+      password: 'password123',
+    });
+    console.log(`   Статус: ${oldLoginRes.status}`);
+    if (oldLoginRes.status !== 401) {
+      throw new Error(`Ожидался статус 401 при входе со старым паролем, получено ${oldLoginRes.status}`);
+    }
+
+    // 10.8. Возврат профиля и пароля тестового учителя к исходным значениям
+    console.log('   10.8. Восстановление исходного профиля и пароля тестового пользователя...');
+    const activeTeacherToken = newLoginRes.data.data.token;
+    await request({
+      path: '/api/auth/profile',
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${activeTeacherToken}` },
+    }, {
+      last_name: 'Иванов',
+      first_name: 'Иван',
+      patronymic: 'Иванович',
+      phone: '+7 (913) 111-22-33',
+      organization_id: 4,
+    });
+
+    await request({
+      path: '/api/auth/password',
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${activeTeacherToken}` },
+    }, {
+      current_password: 'newSecretPassword123',
+      new_password: 'password123',
+    });
+    console.log('   Исходные данные профиля и пароль успешно восстановлены.');
+
     console.log('\n==================================================');
     console.log('   ВСЕ ТЕСТЫ REST API УСПЕШНО ПРОЙДЕНЫ!');
     console.log('==================================================');

@@ -10,13 +10,20 @@ const { Client } = require('pg');
 async function runSeed() {
   console.log('--- Сидирование тестовыми данными ---');
 
-  const client = new Client({
-    host: process.env.DB_HOST || 'localhost',
-    port: parseInt(process.env.DB_PORT || '5432', 10),
-    user: process.env.DB_USER || 'sport_booking_user',
-    password: process.env.DB_PASSWORD || 'sport_booking_pass_2026',
-    database: process.env.DB_NAME || 'sport_booking',
-  });
+  const clientConfig = process.env.DATABASE_URL
+    ? {
+        connectionString: process.env.DATABASE_URL,
+        ssl: { rejectUnauthorized: false },
+      }
+    : {
+        host: process.env.DB_HOST || 'localhost',
+        port: parseInt(process.env.DB_PORT || '5432', 10),
+        user: process.env.DB_USER || 'sport_booking_user',
+        password: process.env.DB_PASSWORD || 'sport_booking_pass_2026',
+        database: process.env.DB_NAME || 'sport_booking',
+      };
+
+  const client = new Client(clientConfig);
 
   try {
     await client.connect();

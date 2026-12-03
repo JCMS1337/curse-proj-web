@@ -22,7 +22,7 @@ async function getVenues(req, res, next) {
     } = req.query;
 
     let queryText = `
-      SELECT v.id, v.name, v.address, v.bank, v.district, v.latitude, v.longitude, 
+      SELECT v.id, v.name, v.address, d.bank, d.name AS district, v.latitude, v.longitude, 
              v.sport_type_id, st.name AS sport_type, st.name AS sport_type_name,
              v.dimensions, v.surface_type, v.has_lighting, v.has_fence, 
              v.description, v.is_active, v.created_at,
@@ -41,12 +41,13 @@ async function getVenues(req, res, next) {
                  'sort_order', vp.sort_order,
                  'is_real', vp.is_real,
                  'author', vp.author,
-                 'license', vp.license,
-                 'license_url', vp.license_url,
+                 'license', l.name,
+                 'license_url', l.url,
                  'source_url', vp.source_url,
                  'title', vp.title
                ) ORDER BY vp.sort_order ASC, vp.id ASC)
                FROM venue_photos vp
+               LEFT JOIN licenses l ON vp.license_id = l.id
                WHERE vp.venue_id = v.id
              ) AS photos,
              (
@@ -54,6 +55,7 @@ async function getVenues(req, res, next) {
              )::int AS bookings_count
       FROM venues v
       JOIN sport_types st ON v.sport_type_id = st.id
+      JOIN districts d ON v.district_id = d.id
       WHERE 1=1
     `;
 
@@ -84,13 +86,13 @@ async function getVenues(req, res, next) {
     // Фильтр по берегу (left / right)
     if (bank && bank.trim() !== '') {
       queryParams.push(bank.trim().toLowerCase());
-      queryText += ` AND LOWER(v.bank) = $${queryParams.length}`;
+      queryText += ` AND LOWER(d.bank) = $${queryParams.length}`;
     }
 
     // Фильтр по району
     if (district && district.trim() !== '') {
       queryParams.push(`%${district.trim()}%`);
-      queryText += ` AND v.district ILIKE $${queryParams.length}`;
+      queryText += ` AND d.name ILIKE $${queryParams.length}`;
     }
 
     // Фильтр по наличию освещения
@@ -108,7 +110,7 @@ async function getVenues(req, res, next) {
     // Поисковая строка по названию или адресу (регистронезависимо)
     if (search && search.trim() !== '') {
       queryParams.push(`%${search.trim()}%`);
-      queryText += ` AND (v.name ILIKE $${queryParams.length} OR v.address ILIKE $${queryParams.length} OR v.district ILIKE $${queryParams.length} OR v.description ILIKE $${queryParams.length})`;
+      queryText += ` AND (v.name ILIKE $${queryParams.length} OR v.address ILIKE $${queryParams.length} OR d.name ILIKE $${queryParams.length} OR v.description ILIKE $${queryParams.length})`;
     }
 
     queryText += ` ORDER BY v.id ASC`;
@@ -145,12 +147,13 @@ async function getVenueById(req, res, next) {
     }
 
     const venueRes = await db.query(
-      `SELECT v.id, v.name, v.address, v.bank, v.district, v.latitude, v.longitude, 
+      `SELECT v.id, v.name, v.address, d.bank, d.name AS district, v.latitude, v.longitude, 
               v.sport_type_id, st.name AS sport_type, st.name AS sport_type_name, st.description AS sport_type_description,
               v.dimensions, v.surface_type, v.has_lighting, v.has_fence, 
               v.description, v.is_active, v.created_at
        FROM venues v
        JOIN sport_types st ON v.sport_type_id = st.id
+       JOIN districts d ON v.district_id = d.id
        WHERE v.id = $1`,
       [venueId]
     );
@@ -161,12 +164,14 @@ async function getVenueById(req, res, next) {
 
     const venue = venueRes.rows[0];
 
-    // Фотографии площадки
+    // Фотографии площадки со справочником лицензий (3НФ)
     const photosRes = await db.query(
-      `SELECT id, photo_url, photo_url AS url, sort_order, is_real, author, license, license_url, source_url, title 
-       FROM venue_photos 
-       WHERE venue_id = $1 
-       ORDER BY sort_order ASC, id ASC`,
+      `SELECT vp.id, vp.photo_url, vp.photo_url AS url, vp.sort_order, vp.is_real,
+              vp.author, l.name AS license, l.url AS license_url, vp.source_url, vp.title 
+       FROM venue_photos vp
+       LEFT JOIN licenses l ON vp.license_id = l.id
+       WHERE vp.venue_id = $1 
+       ORDER BY vp.sort_order ASC, vp.id ASC`,
       [venueId]
     );
 
@@ -214,13 +219,15 @@ async function getVenueAvailability(req, res, next) {
     // 1. Получаем активные бронирования
     const bookingsRes = await db.query(
       `SELECT b.id, b.start_at, b.end_at, b.purpose, b.status,
-              o.name AS organization_name, u.full_name AS booked_by
+              o.name AS organization_name,
+              CONCAT_WS(' ', u.last_name, u.first_name, u.patronymic) AS booked_by,
+              u.last_name, u.first_name, u.patronymic
        FROM bookings b
        LEFT JOIN organizations o ON b.organization_id = o.id
        LEFT JOIN users u ON b.user_id = u.id
        WHERE b.venue_id = $1 
-         AND b.status != 'cancelled'
-         AND tstzrange(b.start_at, b.end_at) && tstzrange($2::timestamptz, $3::timestamptz)
+          AND b.status != 'cancelled'
+          AND tstzrange(b.start_at, b.end_at) && tstzrange($2::timestamptz, $3::timestamptz)
        ORDER BY b.start_at ASC`,
       [venueId, fromDate.toISOString(), toDate.toISOString()]
     );
@@ -230,7 +237,7 @@ async function getVenueAvailability(req, res, next) {
       `SELECT vb.id, vb.start_at, vb.end_at, vb.reason, vb.note
        FROM venue_blocks vb
        WHERE vb.venue_id = $1 
-         AND tstzrange(vb.start_at, vb.end_at) && tstzrange($2::timestamptz, $3::timestamptz)
+          AND tstzrange(vb.start_at, vb.end_at) && tstzrange($2::timestamptz, $3::timestamptz)
        ORDER BY vb.start_at ASC`,
       [venueId, fromDate.toISOString(), toDate.toISOString()]
     );
@@ -263,24 +270,13 @@ async function getSportTypes(req, res, next) {
   }
 }
 
-// Получение списка районов и берегов Новосибирска
+// Получение списка районов и берегов Новосибирска из БД (3НФ)
 async function getDistricts(req, res, next) {
   try {
-    const districts = [
-      { name: 'Центральный', bank: 'right' },
-      { name: 'Железнодорожный', bank: 'right' },
-      { name: 'Заельцовский', bank: 'right' },
-      { name: 'Калининский', bank: 'right' },
-      { name: 'Дзержинский', bank: 'right' },
-      { name: 'Ленинский', bank: 'left' },
-      { name: 'Кировский', bank: 'left' },
-      { name: 'Советский', bank: 'left' },
-      { name: 'Октябрьский', bank: 'left' },
-      { name: 'Первомайский', bank: 'left' },
-    ];
+    const result = await db.query('SELECT name, bank FROM districts ORDER BY name ASC');
     res.json({
       success: true,
-      data: districts,
+      data: result.rows,
     });
   } catch (err) {
     next(err);
@@ -291,11 +287,13 @@ async function getDistricts(req, res, next) {
 async function getPhotoCredits(req, res, next) {
   try {
     const result = await db.query(`
-      SELECT DISTINCT ON (photo_url)
-             id, photo_url, photo_url AS url, is_real, author, license, license_url, source_url, title
-      FROM venue_photos
-      WHERE is_real = true AND source_url IS NOT NULL
-      ORDER BY photo_url ASC, id ASC
+      SELECT DISTINCT ON (vp.photo_url)
+             vp.id, vp.photo_url, vp.photo_url AS url, vp.is_real, vp.author,
+             l.name AS license, l.url AS license_url, vp.source_url, vp.title
+      FROM venue_photos vp
+      LEFT JOIN licenses l ON vp.license_id = l.id
+      WHERE vp.is_real = true AND vp.source_url IS NOT NULL
+      ORDER BY vp.photo_url ASC, vp.id ASC
     `);
 
     res.json({

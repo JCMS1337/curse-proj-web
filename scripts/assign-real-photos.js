@@ -42,6 +42,25 @@ async function main() {
   const allCandidates = JSON.parse(fs.readFileSync(candidatesPath, 'utf-8'));
   const customBaseDir = path.join(__dirname, '..', 'public', 'img', 'venues', 'custom');
 
+  // Кэш лицензий из таблицы licenses (3НФ)
+  const licensesRes = await db.query('SELECT id, name, url FROM licenses');
+  const licensesCache = new Map();
+  licensesRes.rows.forEach(r => licensesCache.set(r.name, r.id));
+
+  async function getOrCreateLicenseId(name, url) {
+    if (!name) return null;
+    if (licensesCache.has(name)) return licensesCache.get(name);
+    const ins = await db.query(
+      `INSERT INTO licenses (name, url) VALUES ($1, $2)
+       ON CONFLICT (name) DO UPDATE SET url = COALESCE(EXCLUDED.url, licenses.url)
+       RETURNING id`,
+      [name, url || null]
+    );
+    const id = ins.rows[0].id;
+    licensesCache.set(name, id);
+    return id;
+  }
+
   // Получаем все площадки из базы
   const venuesRes = await db.query(`
     SELECT v.id, v.name, v.sport_type_id, st.name as sport_name
@@ -151,19 +170,19 @@ async function main() {
     // Очищаем существующие фото площадки в БД
     await db.query('DELETE FROM venue_photos WHERE venue_id = $1', [v.id]);
 
-    // Вставляем новые записи
+    // Вставляем новые записи с внешним ключом license_id (3НФ)
     for (const p of targetPhotos) {
+      const licenseId = await getOrCreateLicenseId(p.license, p.license_url);
       await db.query(`
-        INSERT INTO venue_photos (venue_id, photo_url, sort_order, is_real, author, license, license_url, source_url, title)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        INSERT INTO venue_photos (venue_id, photo_url, sort_order, is_real, author, license_id, source_url, title)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
       `, [
         v.id,
         p.photo_url,
         p.sort_order,
         p.is_real,
         p.author,
-        p.license,
-        p.license_url,
+        licenseId,
         p.source_url,
         p.title
       ]);
@@ -178,11 +197,9 @@ async function main() {
   console.log('========================================================================================\n');
 
   await db.pool.end();
-  process.exit(0);
 }
 
-main().catch(async (err) => {
-  console.error('Ошибка скрипта назначения фото:', err);
-  await db.pool.end();
+main().catch(err => {
+  console.error('Критическая ошибка:', err);
   process.exit(1);
 });

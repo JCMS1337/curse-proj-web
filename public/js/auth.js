@@ -92,7 +92,9 @@ async function handleLogin(e) {
 async function handleRegister(e) {
   e.preventDefault();
 
-  const full_name = document.getElementById('reg-fullname').value.trim();
+  const last_name = document.getElementById('reg-lastname').value.trim();
+  const first_name = document.getElementById('reg-firstname').value.trim();
+  const patronymic = document.getElementById('reg-patronymic').value.trim();
   const email = document.getElementById('reg-email').value.trim();
   const phone = document.getElementById('reg-phone').value.trim();
   const organization_id = document.getElementById('reg-organization').value;
@@ -105,7 +107,9 @@ async function handleRegister(e) {
 
   try {
     const payload = {
-      full_name,
+      last_name,
+      first_name,
+      patronymic: patronymic || null,
       email,
       phone: phone || null,
       organization_id: organization_id ? parseInt(organization_id, 10) : null,

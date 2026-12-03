@@ -10,14 +10,21 @@ const { Client } = require('pg');
 async function runMigrations() {
   console.log('--- Применение миграций PostgreSQL ---');
 
-  // Для создания расширений (btree_gist) и раздачи прав используем суперпользователя или пользователя БД
-  const client = new Client({
-    host: process.env.DB_HOST || 'localhost',
-    port: parseInt(process.env.DB_PORT || '5432', 10),
-    user: process.env.PG_SUPERUSER || 'postgres',
-    password: process.env.PG_SUPERUSER_PASSWORD || '12345',
-    database: process.env.DB_NAME || 'sport_booking',
-  });
+  // Для создания расширений (btree_gist) и раздачи прав используем DATABASE_URL или суперпользователя
+  const clientConfig = process.env.DATABASE_URL
+    ? {
+        connectionString: process.env.DATABASE_URL,
+        ssl: { rejectUnauthorized: false },
+      }
+    : {
+        host: process.env.DB_HOST || 'localhost',
+        port: parseInt(process.env.DB_PORT || '5432', 10),
+        user: process.env.PG_SUPERUSER || 'postgres',
+        password: process.env.PG_SUPERUSER_PASSWORD || '12345',
+        database: process.env.DB_NAME || 'sport_booking',
+      };
+
+  const client = new Client(clientConfig);
 
   try {
     await client.connect();

@@ -10,11 +10,12 @@ const { AppError } = require('../middleware/errorHandler');
 async function getAdminVenues(req, res, next) {
   try {
     const result = await db.query(`
-      SELECT v.*, st.name AS sport_type_name,
+      SELECT v.*, d.name AS district, d.bank, st.name AS sport_type_name,
              (SELECT COUNT(*) FROM bookings b WHERE b.venue_id = v.id)::int AS total_bookings,
              (SELECT COUNT(*) FROM bookings b WHERE b.venue_id = v.id AND b.status = 'confirmed' AND b.end_at > NOW())::int AS active_bookings
       FROM venues v
       JOIN sport_types st ON v.sport_type_id = st.id
+      LEFT JOIN districts d ON v.district_id = d.id
       ORDER BY v.id ASC
     `);
 
@@ -30,7 +31,7 @@ async function getAdminVenues(req, res, next) {
 async function createVenue(req, res, next) {
   try {
     const {
-      name, address, bank, district, latitude, longitude, sport_type_id,
+      name, address, bank, district, district_id, latitude, longitude, sport_type_id,
       dimensions, surface_type, has_lighting, has_fence,
       description, is_active, photos, equipment
     } = req.body;
@@ -39,18 +40,27 @@ async function createVenue(req, res, next) {
       throw new AppError('Заполните обязательные поля: название, адрес, координаты и вид спорта', 400);
     }
 
-    const assignedBank = (bank === 'left' || bank === 'right') ? bank : 'right';
-
     const client = await db.pool.connect();
     try {
       await client.query('BEGIN');
 
+      // Определение district_id
+      let resolvedDistrictId = district_id ? parseInt(district_id, 10) : null;
+      if (!resolvedDistrictId && district) {
+        const dRes = await client.query('SELECT id FROM districts WHERE name = $1 OR id::text = $1', [district]);
+        if (dRes.rowCount > 0) resolvedDistrictId = dRes.rows[0].id;
+      }
+      if (!resolvedDistrictId) {
+        const dDef = await client.query('SELECT id FROM districts ORDER BY id ASC LIMIT 1');
+        resolvedDistrictId = dDef.rows[0]?.id || 1;
+      }
+
       const venueRes = await client.query(
-        `INSERT INTO venues (name, address, bank, district, latitude, longitude, sport_type_id, dimensions, surface_type, has_lighting, has_fence, description, is_active)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+        `INSERT INTO venues (name, address, district_id, latitude, longitude, sport_type_id, dimensions, surface_type, has_lighting, has_fence, description, is_active)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
          RETURNING *`,
         [
-          name, address, assignedBank, district || null, latitude, longitude, sport_type_id,
+          name, address, resolvedDistrictId, latitude, longitude, sport_type_id,
           dimensions || null, surface_type || null,
           !!has_lighting, !!has_fence, description || null,
           is_active !== undefined ? !!is_active : true
@@ -59,7 +69,7 @@ async function createVenue(req, res, next) {
 
       const venue = venueRes.rows[0];
 
-      // Добавление фото
+      // Добавление фото (справочник licenses)
       if (Array.isArray(photos) && photos.length > 0) {
         for (let i = 0; i < photos.length; i++) {
           const photoUrl = typeof photos[i] === 'string' ? photos[i] : photos[i].photo_url;
@@ -86,6 +96,11 @@ async function createVenue(req, res, next) {
 
       await client.query('COMMIT');
 
+      // Добираем district и bank
+      const dInfo = await db.query('SELECT name AS district, bank FROM districts WHERE id = $1', [resolvedDistrictId]);
+      venue.district = dInfo.rows[0]?.district || '';
+      venue.bank = dInfo.rows[0]?.bank || '';
+
       res.status(201).json({
         success: true,
         message: 'Спортивная площадка успешно создана',
@@ -108,39 +123,52 @@ async function updateVenue(req, res, next) {
     if (isNaN(venueId)) throw new AppError('Некорректный ID площадки', 400);
 
     const {
-      name, address, bank, district, latitude, longitude, sport_type_id,
+      name, address, bank, district, district_id, latitude, longitude, sport_type_id,
       dimensions, surface_type, has_lighting, has_fence,
       description, is_active
     } = req.body;
+
+    // Определение district_id
+    let resolvedDistrictId = district_id ? parseInt(district_id, 10) : null;
+    if (!resolvedDistrictId && district) {
+      const dRes = await db.query('SELECT id FROM districts WHERE name = $1 OR id::text = $1', [district]);
+      if (dRes.rowCount > 0) resolvedDistrictId = dRes.rows[0].id;
+    }
 
     const result = await db.query(
       `UPDATE venues
        SET name = COALESCE($1, name),
            address = COALESCE($2, address),
-           bank = COALESCE($3, bank),
-           district = COALESCE($4, district),
-           latitude = COALESCE($5, latitude),
-           longitude = COALESCE($6, longitude),
-           sport_type_id = COALESCE($7, sport_type_id),
-           dimensions = COALESCE($8, dimensions),
-           surface_type = COALESCE($9, surface_type),
-           has_lighting = COALESCE($10, has_lighting),
-           has_fence = COALESCE($11, has_fence),
-           description = COALESCE($12, description),
-           is_active = COALESCE($13, is_active)
-       WHERE id = $14
+           district_id = COALESCE($3, district_id),
+           latitude = COALESCE($4, latitude),
+           longitude = COALESCE($5, longitude),
+           sport_type_id = COALESCE($6, sport_type_id),
+           dimensions = COALESCE($7, dimensions),
+           surface_type = COALESCE($8, surface_type),
+           has_lighting = COALESCE($9, has_lighting),
+           has_fence = COALESCE($10, has_fence),
+           description = COALESCE($11, description),
+           is_active = COALESCE($12, is_active)
+       WHERE id = $13
        RETURNING *`,
-      [name, address, bank, district, latitude, longitude, sport_type_id, dimensions, surface_type, has_lighting, has_fence, description, is_active, venueId]
+      [name, address, resolvedDistrictId, latitude, longitude, sport_type_id, dimensions, surface_type, has_lighting, has_fence, description, is_active, venueId]
     );
 
     if (result.rowCount === 0) {
       throw new AppError('Площадка не найдена', 404);
     }
 
+    const venue = result.rows[0];
+    if (venue.district_id) {
+      const dInfo = await db.query('SELECT name AS district, bank FROM districts WHERE id = $1', [venue.district_id]);
+      venue.district = dInfo.rows[0]?.district || '';
+      venue.bank = dInfo.rows[0]?.bank || '';
+    }
+
     res.json({
       success: true,
       message: 'Информация о площадке обновлена',
-      data: result.rows[0],
+      data: venue,
     });
   } catch (err) {
     next(err);
@@ -176,7 +204,9 @@ async function deleteVenue(req, res, next) {
 async function getUsers(req, res, next) {
   try {
     const result = await db.query(`
-      SELECT u.id, u.email, u.full_name, u.phone, u.role_id, r.name AS role_name,
+      SELECT u.id, u.email, u.last_name, u.first_name, u.patronymic,
+             CONCAT_WS(' ', u.last_name, u.first_name, u.patronymic) AS full_name,
+             u.phone, u.role_id, r.name AS role_name,
              u.organization_id, o.name AS organization_name, u.created_at,
              (SELECT COUNT(*) FROM bookings b WHERE b.user_id = u.id)::int AS bookings_count
       FROM users u
@@ -202,7 +232,10 @@ async function getAllBookings(req, res, next) {
     let queryText = `
       SELECT b.id, b.venue_id, v.name AS venue_name, v.address AS venue_address,
              st.name AS sport_type_name,
-             b.user_id, u.full_name AS user_full_name, u.email AS user_email, u.phone AS user_phone,
+             b.user_id,
+             CONCAT_WS(' ', u.last_name, u.first_name, u.patronymic) AS user_full_name,
+             u.last_name AS user_last_name, u.first_name AS user_first_name, u.patronymic AS user_patronymic,
+             u.email AS user_email, u.phone AS user_phone,
              b.organization_id, o.name AS organization_name,
              b.start_at, b.end_at, b.purpose, b.participants_count, b.status, b.created_at
       FROM bookings b

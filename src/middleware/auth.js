@@ -19,7 +19,9 @@ async function authenticate(req, res, next) {
 
     // Получаем актуальные данные пользователя из БД
     const result = await db.query(
-      `SELECT u.id, u.email, u.full_name, u.phone, u.role_id, r.name AS role_name, 
+      `SELECT u.id, u.email, u.last_name, u.first_name, u.patronymic,
+              CONCAT_WS(' ', u.last_name, u.first_name, u.patronymic) AS full_name,
+              u.phone, u.role_id, r.name AS role_name, 
               u.organization_id, o.name AS organization_name
        FROM users u
        JOIN roles r ON u.role_id = r.id
@@ -47,7 +49,9 @@ async function optionalAuthenticate(req, res, next) {
       const token = authHeader.split(' ')[1];
       const decoded = jwt.verify(token, process.env.JWT_SECRET || 'super_secret_jwt_key_sport_booking_2026_coursework');
       const result = await db.query(
-        `SELECT u.id, u.email, u.full_name, u.phone, u.role_id, r.name AS role_name, 
+        `SELECT u.id, u.email, u.last_name, u.first_name, u.patronymic,
+                CONCAT_WS(' ', u.last_name, u.first_name, u.patronymic) AS full_name,
+                u.phone, u.role_id, r.name AS role_name, 
                 u.organization_id, o.name AS organization_name
          FROM users u
          JOIN roles r ON u.role_id = r.id

@@ -11,6 +11,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   renderUserProfile();
   setupTabs();
   setupRescheduleForm();
+  setupProfileForm();
+  setupPasswordForm();
   await loadMyBookings();
 });
 
@@ -19,14 +21,20 @@ function renderUserProfile() {
   const user = getUser();
   if (!user) return;
 
-  document.getElementById('user-name').textContent = user.full_name;
+  const fullName = user.full_name || [user.last_name, user.first_name, user.patronymic].filter(Boolean).join(' ');
+  document.getElementById('user-name').textContent = fullName;
   document.getElementById('user-org').textContent = user.organization_name || 'Муниципальное учреждение';
   document.getElementById('user-email').textContent = user.email;
   document.getElementById('user-phone').textContent = user.phone || 'Телефон не указан';
 
-  // Инициалы
-  const parts = user.full_name.split(' ');
-  const initials = parts.length > 1 ? (parts[0][0] + parts[1][0]).toUpperCase() : user.full_name.slice(0, 2).toUpperCase();
+  // Инициалы из первых букв фамилии и имени
+  let initials = 'СП';
+  if (user.last_name && user.first_name) {
+    initials = (user.last_name[0] + user.first_name[0]).toUpperCase();
+  } else if (fullName) {
+    const parts = fullName.trim().split(/\s+/);
+    initials = parts.length > 1 ? (parts[0][0] + parts[1][0]).toUpperCase() : fullName.slice(0, 2).toUpperCase();
+  }
   document.getElementById('user-avatar-initials').textContent = initials;
 
   const roleTitles = {
@@ -63,158 +71,167 @@ function switchTab(tab) {
   renderBookingsList();
 }
 
-// Загрузка бронирований текущего пользователя
+// Загрузка списка бронирований текущего пользователя
 async function loadMyBookings() {
-  const loadingEl = document.getElementById('bookings-loading');
+  const loading = document.getElementById('bookings-loading');
   const container = document.getElementById('bookings-container');
   const emptyState = document.getElementById('empty-state');
 
-  loadingEl.classList.remove('hidden');
-  container.innerHTML = '';
-  emptyState.classList.add('hidden');
-
   try {
+    loading?.classList.remove('hidden');
+    container?.classList.add('hidden');
+    emptyState?.classList.add('hidden');
+
     const res = await api.get('/bookings/my');
     allBookings = res.data || [];
 
     updateCounters();
     renderBookingsList();
   } catch (err) {
-    showError('Ошибка загрузки бронирований', err.error || 'Не удалось получить список броней');
+    showError('Ошибка загрузки', 'Не удалось загрузить историю бронирований');
   } finally {
-    loadingEl.classList.add('hidden');
+    loading?.classList.add('hidden');
+    container?.classList.remove('hidden');
   }
 }
 
-// Обновление счетчиков на вкладках
+// Обновление счетчиков вкладок
 function updateCounters() {
   const now = new Date();
-  const upcoming = allBookings.filter(b => b.status !== 'cancelled' && new Date(b.end_at) >= now);
-  const history = allBookings.filter(b => b.status === 'cancelled' || new Date(b.end_at) < now);
+  const upcomingCount = allBookings.filter(b => b.status === 'confirmed' && new Date(b.end_at) > now).length;
+  const historyCount = allBookings.filter(b => b.status === 'cancelled' || new Date(b.end_at) <= now).length;
 
-  document.getElementById('count-upcoming').textContent = upcoming.length;
-  document.getElementById('count-history').textContent = history.length;
+  const countUpcomingEl = document.getElementById('count-upcoming');
+  const countHistoryEl = document.getElementById('count-history');
+  if (countUpcomingEl) countUpcomingEl.textContent = upcomingCount;
+  if (countHistoryEl) countHistoryEl.textContent = historyCount;
 }
 
-// Отрисовка списка броней для выбранной вкладки
+// Отрисовка списка броней текущей вкладки
 function renderBookingsList() {
   const container = document.getElementById('bookings-container');
   const emptyState = document.getElementById('empty-state');
-  const now = new Date();
+  if (!container) return;
 
+  const now = new Date();
   const filtered = allBookings.filter(b => {
-    const isPastOrCancelled = b.status === 'cancelled' || new Date(b.end_at) < now;
-    return currentTab === 'upcoming' ? !isPastOrCancelled : isPastOrCancelled;
+    const isUpcoming = b.status === 'confirmed' && new Date(b.end_at) > now;
+    return currentTab === 'upcoming' ? isUpcoming : !isUpcoming;
   });
 
   if (filtered.length === 0) {
     container.innerHTML = '';
-    emptyState.classList.remove('hidden');
+    emptyState?.classList.remove('hidden');
     return;
   }
 
-  emptyState.classList.add('hidden');
+  emptyState?.classList.add('hidden');
 
   container.innerHTML = filtered.map(b => {
-    const isUpcoming = b.status !== 'cancelled' && new Date(b.end_at) >= now;
-
-    const statusBadges = {
-      confirmed: '<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Подтверждено</span>',
-      pending: '<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">На согласовании</span>',
-      cancelled: '<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-500 line-through">Отменено</span>',
-    };
-
     const startDate = new Date(b.start_at);
-    const dateFormatted = startDate.toLocaleDateString('ru-RU', { day: '2-digit', month: 'long', year: 'numeric', weekday: 'short' });
-    const timeFormatted = `${formatTime(b.start_at)} — ${formatTime(b.end_at)}`;
+    const endDate = new Date(b.end_at);
+    const dateFormatted = startDate.toLocaleDateString('ru-RU', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric'
+    });
+    const timeFormatted = `${startDate.toTimeString().slice(0, 5)} - ${endDate.toTimeString().slice(0, 5)}`;
+
+    const isPast = endDate <= now;
+    const isCancelled = b.status === 'cancelled';
+
+    let statusBadge = '';
+    if (isCancelled) {
+      statusBadge = '<span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-rose-100 text-rose-700">Отменено</span>';
+    } else if (isPast) {
+      statusBadge = '<span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-slate-100 text-slate-600">Завершено</span>';
+    } else {
+      statusBadge = '<span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-100 text-emerald-800">Подтверждено</span>';
+    }
+
+    const photoUrl = b.venue_photo_url || '/img/hero-banner.svg';
 
     return `
-      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-5 transition hover:border-slate-300">
-        
+      <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm hover:shadow transition flex flex-col md:flex-row md:items-center justify-between gap-5">
         <div class="flex items-start gap-4">
-          <div class="w-24 aspect-[4/3] rounded-xl bg-[#f0fdf4] border border-[#d1fae5] flex-shrink-0 overflow-hidden relative">
-            <img src="${b.venue_photo_url || '/img/venues/football/1.svg'}" 
-                 alt="${escapeHtml(b.venue_name)}" 
-                 loading="lazy"
-                 width="96"
-                 height="72"
-                 onerror="this.onerror=null; this.src='/img/venues/football/1.svg';"
-                 class="w-full h-full object-cover">
-          </div>
-
+          <img src="${escapeHtml(photoUrl)}" alt="${escapeHtml(b.venue_name)}" class="w-20 h-20 rounded-xl object-cover border border-slate-100 flex-shrink-0">
           <div>
-            <div class="flex items-center gap-2 flex-wrap mb-1">
-              <span class="px-2 py-0.5 text-[10px] font-bold bg-[#dcfce7] text-[#166534] rounded-md">
-                ${escapeHtml(b.sport_type_name)}
-              </span>
-              ${statusBadges[b.status] || ''}
-              <span class="text-xs text-slate-400 font-medium">№ ${b.id}</span>
+            <div class="flex items-center gap-2 flex-wrap">
+              <h3 class="font-bold text-slate-900 text-base">${escapeHtml(b.venue_name)}</h3>
+              ${statusBadge}
             </div>
-
-            <h3 class="font-bold text-slate-900 text-base leading-snug">
-              <a href="/venue.html?id=${b.venue_id}" class="hover:text-[#16a34a] transition">${escapeHtml(b.venue_name)}</a>
-            </h3>
-
-            <p class="text-xs text-slate-500 mt-0.5">${escapeHtml(b.venue_address)}</p>
-
-            <div class="mt-2 text-xs text-slate-700 flex flex-wrap items-center gap-3">
-              <span class="font-semibold text-[#166534] bg-[#dcfce7] px-2.5 py-1 rounded-lg">
-                🗓️ ${dateFormatted}, ${timeFormatted}
+            <p class="text-xs text-slate-500 mt-1 flex items-center gap-1.5">
+              <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+              </svg>
+              ${escapeHtml(b.venue_address)} (${escapeHtml(b.sport_type_name)})
+            </p>
+            <div class="flex items-center gap-4 text-xs font-medium text-slate-700 mt-2.5">
+              <span class="flex items-center gap-1 text-[#166534]">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                </svg>
+                ${dateFormatted}
               </span>
-              <span class="text-slate-500">Участников: <b class="text-slate-800">${b.participants_count}</b></span>
+              <span>•</span>
+              <span class="flex items-center gap-1 text-slate-800">
+                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                ${timeFormatted}
+              </span>
             </div>
-
-            <p class="text-xs text-slate-600 mt-2 bg-[#f0fdf4] p-2 rounded-lg border border-[#d1fae5] inline-block">
-              <span class="font-medium text-slate-500">Цель:</span> ${escapeHtml(b.purpose)}
+            <p class="text-xs text-slate-500 mt-1.5">
+              <span class="font-semibold text-slate-600">Цель:</span> ${escapeHtml(b.purpose)} (${b.participants_count} участников)
             </p>
           </div>
         </div>
 
-        <!-- Кнопки управления -->
-        ${isUpcoming ? `
-          <div class="flex items-center gap-2 w-full md:w-auto justify-end pt-3 md:pt-0 border-t md:border-t-0 border-slate-100">
-            <button onclick="openRescheduleModal(${b.id})" class="px-3.5 py-2 text-xs font-semibold text-[#166534] bg-[#dcfce7] hover:bg-emerald-200 rounded-xl transition">
-              Перенести время
+        <div class="flex items-center gap-2 self-end md:self-center">
+          ${!isPast && !isCancelled ? `
+            <button onclick="openRescheduleModal(${b.id}, '${b.start_at}', '${b.end_at}')" class="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition">
+              Перенести
             </button>
-            <button onclick="handleCancelBooking(${b.id})" class="px-3.5 py-2 text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 rounded-xl transition">
+            <button onclick="cancelBooking(${b.id})" class="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold rounded-xl transition">
               Отменить
             </button>
-          </div>
-        ` : ''}
-
+          ` : `
+            <a href="/venue.html?id=${b.venue_id}" class="px-4 py-2 bg-slate-50 hover:bg-slate-100 text-slate-600 border border-slate-200 text-xs font-semibold rounded-xl transition">
+              Страница площадки
+            </a>
+          `}
+        </div>
       </div>
     `;
   }).join('');
 }
 
 // Отмена бронирования
-async function handleCancelBooking(id) {
-  const result = await showConfirm(
-    'Отменить бронирование?',
-    'Слот будет немедленно освобожден для других образовательных учреждений.',
-    'Да, отменить бронь'
+async function cancelBooking(id) {
+  const confirmed = await showConfirm(
+    'Отмена бронирования',
+    'Вы уверены, что хотите отменить эту бронь? Слот станет доступен другим школам.'
   );
 
-  if (result.isConfirmed) {
-    try {
-      await api.delete(`/bookings/${id}`);
-      showSuccess('Бронирование отменено', 'Слот снова доступен для общего выбора.');
-      await loadMyBookings();
-    } catch (err) {
-      showError('Ошибка отмены', err.error || 'Не удалось отменить бронирование');
-    }
+  if (!confirmed) return;
+
+  try {
+    await api.delete(`/bookings/${id}`);
+    showSuccess('Бронь отменена', 'Бронирование успешно отменено.');
+    await loadMyBookings();
+  } catch (err) {
+    showError('Ошибка отмены', err.error || 'Не удалось отменить бронирование');
   }
 }
 
-// Модальное окно переноса бронирования
-function openRescheduleModal(id) {
-  const booking = allBookings.find(b => b.id === id);
-  if (!booking) return;
+// Открытие модального окна переноса
+function openRescheduleModal(bookingId, startAtIso, endAtIso) {
+  document.getElementById('reschedule-booking-id').value = bookingId;
 
-  document.getElementById('reschedule-booking-id').value = id;
-
-  const startDate = new Date(booking.start_at);
-  const endDate = new Date(booking.end_at);
+  const startDate = new Date(startAtIso);
+  const endDate = new Date(endAtIso);
 
   const yyyy = startDate.getFullYear();
   const mm = String(startDate.getMonth() + 1).padStart(2, '0');
@@ -267,6 +284,181 @@ function setupRescheduleForm() {
     } finally {
       btn.disabled = false;
       btn.textContent = 'Сохранить новое время';
+    }
+  });
+}
+
+// --- УПРАВЛЕНИЕ ПРОФИЛЕМ ПОЛЬЗОВАТЕЛЯ ---
+
+async function openProfileModal() {
+  const user = getUser();
+  if (!user) return;
+
+  document.getElementById('profile-email').value = user.email || '';
+  document.getElementById('profile-lastname').value = user.last_name || '';
+  document.getElementById('profile-firstname').value = user.first_name || '';
+  document.getElementById('profile-patronymic').value = user.patronymic || '';
+  document.getElementById('profile-phone').value = user.phone || '';
+
+  // Загрузка организаций из справочника GET /api/auth/dictionaries
+  const orgSelect = document.getElementById('profile-organization');
+  orgSelect.innerHTML = '<option value="">Без привязки к ОУ (частный тренер)</option>';
+  try {
+    const dicts = await api.get('/auth/dictionaries');
+    if (dicts.data && dicts.data.organizations) {
+      dicts.data.organizations.forEach(org => {
+        const opt = document.createElement('option');
+        opt.value = org.id;
+        opt.textContent = `${org.name} (${org.address})`;
+        if (user.organization_id && Number(user.organization_id) === Number(org.id)) {
+          opt.selected = true;
+        }
+        orgSelect.appendChild(opt);
+      });
+    }
+  } catch (err) {
+    console.error('Ошибка загрузки учреждений:', err);
+  }
+
+  document.getElementById('profile-modal').classList.remove('hidden');
+}
+
+function closeProfileModal() {
+  document.getElementById('profile-modal').classList.add('hidden');
+}
+
+function setupProfileForm() {
+  document.getElementById('profile-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+
+    const lastName = document.getElementById('profile-lastname').value.trim();
+    const firstName = document.getElementById('profile-firstname').value.trim();
+    const patronymic = document.getElementById('profile-patronymic').value.trim();
+    const phone = document.getElementById('profile-phone').value.trim();
+    const orgVal = document.getElementById('profile-organization').value;
+    const organizationId = orgVal ? parseInt(orgVal, 10) : null;
+
+    if (!lastName || !firstName) {
+      showError('Ошибка валидации', 'Фамилия и имя обязательны для заполнения');
+      return;
+    }
+
+    const btn = document.getElementById('profile-submit-btn');
+    btn.disabled = true;
+    btn.textContent = 'Сохранение...';
+
+    try {
+      const res = await api.patch('/auth/profile', {
+        last_name: lastName,
+        first_name: firstName,
+        patronymic: patronymic || null,
+        phone: phone || null,
+        organization_id: organizationId,
+      });
+
+      const updatedUser = res.data.user;
+      const currentToken = getToken();
+      setAuth(currentToken, updatedUser);
+
+      closeProfileModal();
+      renderUserProfile();
+      updateNavigation();
+      showSuccess('Успешно', 'Данные профиля успешно сохранены');
+    } catch (err) {
+      showError('Ошибка сохранения', err.error || 'Не удалось обновить профиль');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Сохранить';
+    }
+  });
+}
+
+// --- СМЕНА ПАРОЛЯ ---
+
+function openPasswordModal() {
+  document.getElementById('pass-current').value = '';
+  document.getElementById('pass-new').value = '';
+  document.getElementById('pass-confirm').value = '';
+  const errBox = document.getElementById('password-error-msg');
+  if (errBox) {
+    errBox.textContent = '';
+    errBox.classList.add('hidden');
+  }
+  document.getElementById('password-modal').classList.remove('hidden');
+}
+
+function closePasswordModal() {
+  document.getElementById('password-modal').classList.add('hidden');
+}
+
+function setupPasswordForm() {
+  document.getElementById('password-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+
+    const currentPassword = document.getElementById('pass-current').value;
+    const newPassword = document.getElementById('pass-new').value;
+    const confirmPassword = document.getElementById('pass-confirm').value;
+    const errBox = document.getElementById('password-error-msg');
+
+    if (errBox) {
+      errBox.textContent = '';
+      errBox.classList.add('hidden');
+    }
+
+    if (!currentPassword) {
+      if (errBox) {
+        errBox.textContent = 'Введите текущий пароль';
+        errBox.classList.remove('hidden');
+      }
+      return;
+    }
+
+    if (newPassword.length < 6) {
+      if (errBox) {
+        errBox.textContent = 'Новый пароль должен содержать не менее 6 символов';
+        errBox.classList.remove('hidden');
+      }
+      return;
+    }
+
+    if (newPassword !== confirmPassword) {
+      if (errBox) {
+        errBox.textContent = 'Новый пароль и подтверждение не совпадают';
+        errBox.classList.remove('hidden');
+      }
+      return;
+    }
+
+    if (newPassword === currentPassword) {
+      if (errBox) {
+        errBox.textContent = 'Новый пароль не должен совпадать с текущим';
+        errBox.classList.remove('hidden');
+      }
+      return;
+    }
+
+    const btn = document.getElementById('password-submit-btn');
+    btn.disabled = true;
+    btn.textContent = 'Смена пароля...';
+
+    try {
+      await api.patch('/auth/password', {
+        current_password: currentPassword,
+        new_password: newPassword,
+      });
+
+      closePasswordModal();
+      showSuccess('Пароль изменен', 'Ваш пароль успешно обновлен');
+    } catch (err) {
+      const msg = err.error || 'Не удалось сменить пароль';
+      if (errBox) {
+        errBox.textContent = msg;
+        errBox.classList.remove('hidden');
+      }
+      showError('Ошибка смены пароля', msg);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Сохранить';
     }
   });
 }

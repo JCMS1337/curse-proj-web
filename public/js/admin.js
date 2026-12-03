@@ -74,7 +74,7 @@ async function loadAdminBookings() {
         </td>
         <td class="p-3.5">
           <span class="font-semibold text-slate-800 block">${escapeHtml(b.organization_name || 'Без ОУ')}</span>
-          <span class="text-[11px] text-slate-500">${escapeHtml(b.user_full_name)} (${escapeHtml(b.user_email)})</span>
+          <span class="text-[11px] text-slate-500">${escapeHtml(b.user_full_name || [b.user_last_name, b.user_first_name, b.user_patronymic].filter(Boolean).join(' ') || 'Пользователь')} (${escapeHtml(b.user_email)})</span>
         </td>
         <td class="p-3.5 whitespace-nowrap">
           <span class="font-semibold text-slate-800 block">${formatDate(b.start_at)}</span>
@@ -246,7 +246,7 @@ async function loadAdminUsers() {
     tbody.innerHTML = users.map(u => `
       <tr class="hover:bg-slate-50/80 transition">
         <td class="p-3.5 font-bold text-slate-500">#${u.id}</td>
-        <td class="p-3.5 font-bold text-slate-900">${escapeHtml(u.full_name)}</td>
+        <td class="p-3.5 font-bold text-slate-900">${escapeHtml(u.full_name || [u.last_name, u.first_name, u.patronymic].filter(Boolean).join(' ') || 'Пользователь')}</td>
         <td class="p-3.5 text-slate-600">${escapeHtml(u.email)}</td>
         <td class="p-3.5 text-slate-500">${escapeHtml(u.phone || '—')}</td>
         <td class="p-3.5">

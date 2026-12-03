@@ -201,10 +201,17 @@ async function searchSportPhotos(sportKey, queries) {
         // Фильтр типа изображения
         if (!isSuitableImage(title, categories, extmeta)) continue;
 
-        // Извлечение атрибутов
+        // Извлечение атрибутов (приведение к каноническим лицензиям 3НФ)
         const author = cleanAuthor(extmeta.Artist?.value || '');
         const license = licenseShort || usageTerms || 'CC BY-SA';
-        const licenseUrl = extmeta.LicenseUrl?.value || 'https://creativecommons.org/licenses/';
+        let licenseUrl = extmeta.LicenseUrl?.value || 'https://creativecommons.org/licenses/';
+        if (license.includes('CC BY-SA 4.0')) licenseUrl = 'https://creativecommons.org/licenses/by-sa/4.0';
+        else if (license.includes('CC BY-SA 3.0')) licenseUrl = 'https://creativecommons.org/licenses/by-sa/3.0';
+        else if (license.includes('CC BY-SA 2.0')) licenseUrl = 'https://creativecommons.org/licenses/by-sa/2.0';
+        else if (license.includes('CC BY 3.0')) licenseUrl = 'https://creativecommons.org/licenses/by/3.0';
+        else if (license.includes('CC BY 2.0')) licenseUrl = 'https://creativecommons.org/licenses/by/2.0';
+        else if (license.includes('CC BY 1.0')) licenseUrl = 'https://creativecommons.org/licenses/by/1.0';
+        else if (license.includes('CC0') || license.toLowerCase().includes('public domain')) licenseUrl = 'http://creativecommons.org/publicdomain/zero/1.0/deed.en';
         const sourceUrl = info.descriptionurl || `https://commons.wikimedia.org/wiki/${encodeURIComponent(title)}`;
         const cleanTitle = (extmeta.ObjectName?.value || title.replace(/^File:/i, '')).replace(/_/g, ' ');
         const thumbUrl = info.thumburl || info.url;

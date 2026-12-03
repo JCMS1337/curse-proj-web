@@ -9,6 +9,9 @@
   <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <link rel="stylesheet" href="/css/styles.css">
+  <link rel="icon" type="image/svg+xml" href="/img/logo.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="/img/favicon-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/img/favicon-180.png">
 </head>
 <body class="bg-white text-[#1f2937] min-h-screen flex flex-col antialiased">
 
@@ -17,11 +20,7 @@
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
       <!-- Логотип SportBook -->
       <a href="/index.html" class="flex items-center gap-3 group">
-        <div class="w-10 h-10 rounded-xl bg-[#16a34a] text-white flex items-center justify-center shadow-md group-hover:bg-[#15803d] transition">
-          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
-          </svg>
-        </div>
+        <img src="/img/logo.svg" alt="SportBook" class="site-logo h-10 w-10">
         <div class="flex flex-col">
           <span class="font-bold text-lg text-slate-900 leading-tight">SportBook</span>
           <span class="text-xs text-[#166534] font-medium">Городской портал площадок</span>
@@ -64,9 +63,12 @@
             Единая муниципальная система города Новосибирска
           </div>
 
-          <h1 class="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-tight">
-            SportBook
-          </h1>
+          <div class="flex items-center gap-4 mb-2">
+            <img src="/img/logo.svg" alt="SportBook" class="w-12 h-12 sm:w-16 sm:h-16 flex-shrink-0">
+            <h1 class="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-tight">
+              SportBook
+            </h1>
+          </div>
           <p class="mt-4 text-lg sm:text-xl text-[#dcfce7] font-medium leading-relaxed">
             Единая цифровая система бронирования муниципальных спортивных площадок для образовательных учреждений Новосибирска
           </p>
@@ -389,11 +391,7 @@
         <!-- Колонка 1: О системе -->
         <div class="space-y-3">
           <div class="flex items-center gap-2.5">
-            <div class="w-8 h-8 rounded-lg bg-[#16a34a] text-white flex items-center justify-center font-bold">
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
-              </svg>
-            </div>
+            <img src="/img/logo.svg" alt="SportBook" class="w-8 h-8 rounded-lg flex-shrink-0">
             <span class="font-extrabold text-base text-slate-900 tracking-tight">SportBook</span>
           </div>
           <p class="text-[11px] text-slate-500 leading-relaxed">

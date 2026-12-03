@@ -248,23 +248,25 @@ CREATE INDEX IF NOT EXISTS idx_bookings_organization_id ON bookings(organization
 CREATE INDEX IF NOT EXISTS idx_bookings_venue_start ON bookings(venue_id, start_at);
 CREATE INDEX IF NOT EXISTS idx_venue_blocks_venue_start ON venue_blocks(venue_id, start_at);
 
--- Выдача прав и передача владения объектами пользователю приложения
-GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO sport_booking_user;
-GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO sport_booking_user;
-GRANT ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA public TO sport_booking_user;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO sport_booking_user;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO sport_booking_user;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON FUNCTIONS TO sport_booking_user;
-
+-- Выдача прав и передача владения объектами пользователю приложения (если роль существует)
 DO $$
 DECLARE
     tbl RECORD;
     seq RECORD;
 BEGIN
-    FOR tbl IN (SELECT tablename FROM pg_tables WHERE schemaname = 'public') LOOP
-        EXECUTE format('ALTER TABLE public.%I OWNER TO sport_booking_user;', tbl.tablename);
-    END LOOP;
-    FOR seq IN (SELECT sequence_name FROM information_schema.sequences WHERE sequence_schema = 'public') LOOP
-        EXECUTE format('ALTER SEQUENCE public.%I OWNER TO sport_booking_user;', seq.sequence_name);
-    END LOOP;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sport_booking_user') THEN
+        GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO sport_booking_user;
+        GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO sport_booking_user;
+        GRANT ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA public TO sport_booking_user;
+        ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO sport_booking_user;
+        ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO sport_booking_user;
+        ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON FUNCTIONS TO sport_booking_user;
+
+        FOR tbl IN (SELECT tablename FROM pg_tables WHERE schemaname = 'public') LOOP
+            EXECUTE format('ALTER TABLE public.%I OWNER TO sport_booking_user;', tbl.tablename);
+        END LOOP;
+        FOR seq IN (SELECT sequence_name FROM information_schema.sequences WHERE sequence_schema = 'public') LOOP
+            EXECUTE format('ALTER SEQUENCE public.%I OWNER TO sport_booking_user;', seq.sequence_name);
+        END LOOP;
+    END IF;
 END $$;
