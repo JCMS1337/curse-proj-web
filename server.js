@@ -27,6 +27,25 @@ app.use(express.urlencoded({ extended: true }));
 // Раздача статических файлов веб-сайта из папки public/
 app.use(express.static(path.join(__dirname, 'public')));
 
+// Корневой эндпоинт API
+app.get(['/api', '/api/'], (req, res) => {
+  res.json({
+    success: true,
+    service: 'SportBook REST API',
+    version: '1.0.0',
+    status: 'ok',
+    timestamp: new Date().toISOString(),
+    endpoints: {
+      health: '/api/health',
+      auth: '/api/auth/*',
+      venues: '/api/venues/*',
+      bookings: '/api/bookings/*',
+      admin: '/api/admin/*',
+      sportTypes: '/api/sport-types',
+    },
+  });
+});
+
 // Проверка работоспособности сервиса (health-check)
 app.get('/api/health', (req, res) => {
   res.json({

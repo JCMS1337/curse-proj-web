@@ -131,23 +131,6 @@ async function handleRegister(e) {
   }
 }
 
-// Быстрый демо-вход кнопками (для демонстрации)
-async function quickLogin(email, password) {
-  document.getElementById('login-email').value = email;
-  document.getElementById('login-password').value = password;
-
-  try {
-    const res = await api.post('/auth/login', { email, password });
-    setAuth(res.data.token, res.data.user);
-
-    showSuccess('Вход выполнен', `Авторизован как: ${res.data.user.full_name} (${res.data.user.role_name})`).then(() => {
-      redirectAfterAuth(res.data.user);
-    });
-  } catch (err) {
-    showError('Ошибка быстрого входа', err.error || 'Не удалось выполнить вход');
-  }
-}
-
 // Перенаправление после успешной авторизации
 function redirectAfterAuth(user) {
   const params = new URLSearchParams(window.location.search);
