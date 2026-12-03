@@ -6,6 +6,39 @@ const { z } = require('zod');
 const db = require('../config/db');
 const { AppError } = require('../middleware/errorHandler');
 
+let auditTableEnsured = false;
+async function ensureAuditTable() {
+  if (auditTableEnsured) return;
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id SERIAL PRIMARY KEY,
+      actor_user_id INT REFERENCES users(id) ON DELETE SET NULL,
+      actor_email VARCHAR(255),
+      action VARCHAR(100) NOT NULL,
+      entity_type VARCHAR(50) NOT NULL,
+      entity_id INT,
+      details TEXT,
+      ip_address VARCHAR(64),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  auditTableEnsured = true;
+}
+
+async function logAdminAction(req, action, entityType, entityId, details) {
+  try {
+    await ensureAuditTable();
+    const ip = (req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').toString().split(',')[0].trim();
+    await db.query(
+      `INSERT INTO audit_logs (actor_user_id, actor_email, action, entity_type, entity_id, details, ip_address)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [req.user?.id || null, req.user?.email || null, action, entityType, entityId || null, details || null, ip || null]
+    );
+  } catch (err) {
+    console.error('[AuditLog Error]', err.message);
+  }
+}
+
 // 1. Управление площадками (CRUD)
 async function getAdminVenues(req, res, next) {
   try {
@@ -22,6 +55,83 @@ async function getAdminVenues(req, res, next) {
     res.json({
       success: true,
       data: result.rows,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function updateUser(req, res, next) {
+  try {
+    const userId = parseInt(req.params.id, 10);
+    if (isNaN(userId)) throw new AppError('Некорректный ID пользователя', 400);
+
+    const { last_name, first_name, patronymic, email, phone, role_id, organization_id } = req.body;
+
+    const existing = await db.query('SELECT id, email FROM users WHERE id = $1', [userId]);
+    if (existing.rowCount === 0) {
+      throw new AppError('Пользователь не найден', 404);
+    }
+
+    if (email !== undefined) {
+      const normalizedEmail = String(email).trim().toLowerCase();
+      if (!normalizedEmail || !normalizedEmail.includes('@')) {
+        throw new AppError('Укажите корректный email', 400);
+      }
+      const dup = await db.query('SELECT id FROM users WHERE LOWER(email) = $1 AND id <> $2', [normalizedEmail, userId]);
+      if (dup.rowCount > 0) {
+        throw new AppError('Пользователь с таким email уже существует', 409);
+      }
+    }
+
+    if (role_id !== undefined) {
+      const rCheck = await db.query('SELECT id FROM roles WHERE id = $1', [role_id]);
+      if (rCheck.rowCount === 0) throw new AppError('Указанная роль не найдена', 400);
+    }
+
+    if (organization_id !== undefined && organization_id !== null && organization_id !== '') {
+      const oCheck = await db.query('SELECT id FROM organizations WHERE id = $1', [organization_id]);
+      if (oCheck.rowCount === 0) throw new AppError('Указанная организация не найдена', 400);
+    }
+
+    const updates = [];
+    const values = [];
+
+    if (last_name !== undefined) { values.push(String(last_name).trim()); updates.push(`last_name = $${values.length}`); }
+    if (first_name !== undefined) { values.push(String(first_name).trim()); updates.push(`first_name = $${values.length}`); }
+    if (patronymic !== undefined) { values.push(patronymic ? String(patronymic).trim() : null); updates.push(`patronymic = $${values.length}`); }
+    if (email !== undefined) { values.push(String(email).trim().toLowerCase()); updates.push(`email = $${values.length}`); }
+    if (phone !== undefined) { values.push(phone ? String(phone).trim() : null); updates.push(`phone = $${values.length}`); }
+    if (role_id !== undefined) { values.push(parseInt(role_id, 10)); updates.push(`role_id = $${values.length}`); }
+    if (organization_id !== undefined) {
+      const parsedOrg = organization_id === null || organization_id === '' ? null : parseInt(organization_id, 10);
+      values.push(parsedOrg);
+      updates.push(`organization_id = $${values.length}`);
+    }
+
+    if (updates.length > 0) {
+      values.push(userId);
+      await db.query(`UPDATE users SET ${updates.join(', ')} WHERE id = $${values.length}`, values);
+    }
+
+    const updated = await db.query(`
+      SELECT u.id, u.email, u.last_name, u.first_name, u.patronymic,
+             CONCAT_WS(' ', u.last_name, u.first_name, u.patronymic) AS full_name,
+             u.phone, u.role_id, r.name AS role_name,
+             u.organization_id, o.name AS organization_name, u.created_at,
+             (SELECT COUNT(*) FROM bookings b WHERE b.user_id = u.id)::int AS bookings_count
+      FROM users u
+      JOIN roles r ON u.role_id = r.id
+      LEFT JOIN organizations o ON u.organization_id = o.id
+      WHERE u.id = $1
+    `, [userId]);
+
+    await logAdminAction(req, 'update_user', 'user', userId, `Обновлены данные пользователя ${updated.rows[0].email} (роль: ${updated.rows[0].role_name})`);
+
+    res.json({
+      success: true,
+      message: 'Данные пользователя обновлены',
+      data: updated.rows[0],
     });
   } catch (err) {
     next(err);
@@ -101,6 +211,8 @@ async function createVenue(req, res, next) {
       venue.district = dInfo.rows[0]?.district || '';
       venue.bank = dInfo.rows[0]?.bank || '';
 
+      await logAdminAction(req, 'create_venue', 'venue', venue.id, `Создана площадка «${venue.name}»`);
+
       res.status(201).json({
         success: true,
         message: 'Спортивная площадка успешно создана',
@@ -165,6 +277,8 @@ async function updateVenue(req, res, next) {
       venue.bank = dInfo.rows[0]?.bank || '';
     }
 
+    await logAdminAction(req, 'update_venue', 'venue', venue.id, `Обновлена площадка «${venue.name}» (is_active=${venue.is_active})`);
+
     res.json({
       success: true,
       message: 'Информация о площадке обновлена',
@@ -189,6 +303,8 @@ async function deleteVenue(req, res, next) {
     if (result.rowCount === 0) {
       throw new AppError('Площадка не найдена', 404);
     }
+
+    await logAdminAction(req, 'delete_venue', 'venue', venueId, `Деактивирована площадка «${result.rows[0].name}»`);
 
     res.json({
       success: true,
@@ -218,6 +334,83 @@ async function getUsers(req, res, next) {
     res.json({
       success: true,
       data: result.rows,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function updateUser(req, res, next) {
+  try {
+    const userId = parseInt(req.params.id, 10);
+    if (isNaN(userId)) throw new AppError('Некорректный ID пользователя', 400);
+
+    const { last_name, first_name, patronymic, email, phone, role_id, organization_id } = req.body;
+
+    const existing = await db.query('SELECT id, email FROM users WHERE id = $1', [userId]);
+    if (existing.rowCount === 0) {
+      throw new AppError('Пользователь не найден', 404);
+    }
+
+    if (email !== undefined) {
+      const normalizedEmail = String(email).trim().toLowerCase();
+      if (!normalizedEmail || !normalizedEmail.includes('@')) {
+        throw new AppError('Укажите корректный email', 400);
+      }
+      const dup = await db.query('SELECT id FROM users WHERE LOWER(email) = $1 AND id <> $2', [normalizedEmail, userId]);
+      if (dup.rowCount > 0) {
+        throw new AppError('Пользователь с таким email уже существует', 409);
+      }
+    }
+
+    if (role_id !== undefined) {
+      const rCheck = await db.query('SELECT id FROM roles WHERE id = $1', [role_id]);
+      if (rCheck.rowCount === 0) throw new AppError('Указанная роль не найдена', 400);
+    }
+
+    if (organization_id !== undefined && organization_id !== null && organization_id !== '') {
+      const oCheck = await db.query('SELECT id FROM organizations WHERE id = $1', [organization_id]);
+      if (oCheck.rowCount === 0) throw new AppError('Указанная организация не найдена', 400);
+    }
+
+    const updates = [];
+    const values = [];
+
+    if (last_name !== undefined) { values.push(String(last_name).trim()); updates.push(`last_name = $${values.length}`); }
+    if (first_name !== undefined) { values.push(String(first_name).trim()); updates.push(`first_name = $${values.length}`); }
+    if (patronymic !== undefined) { values.push(patronymic ? String(patronymic).trim() : null); updates.push(`patronymic = $${values.length}`); }
+    if (email !== undefined) { values.push(String(email).trim().toLowerCase()); updates.push(`email = $${values.length}`); }
+    if (phone !== undefined) { values.push(phone ? String(phone).trim() : null); updates.push(`phone = $${values.length}`); }
+    if (role_id !== undefined) { values.push(parseInt(role_id, 10)); updates.push(`role_id = $${values.length}`); }
+    if (organization_id !== undefined) {
+      const parsedOrg = organization_id === null || organization_id === '' ? null : parseInt(organization_id, 10);
+      values.push(parsedOrg);
+      updates.push(`organization_id = $${values.length}`);
+    }
+
+    if (updates.length > 0) {
+      values.push(userId);
+      await db.query(`UPDATE users SET ${updates.join(', ')} WHERE id = $${values.length}`, values);
+    }
+
+    const updated = await db.query(`
+      SELECT u.id, u.email, u.last_name, u.first_name, u.patronymic,
+             CONCAT_WS(' ', u.last_name, u.first_name, u.patronymic) AS full_name,
+             u.phone, u.role_id, r.name AS role_name,
+             u.organization_id, o.name AS organization_name, u.created_at,
+             (SELECT COUNT(*) FROM bookings b WHERE b.user_id = u.id)::int AS bookings_count
+      FROM users u
+      JOIN roles r ON u.role_id = r.id
+      LEFT JOIN organizations o ON u.organization_id = o.id
+      WHERE u.id = $1
+    `, [userId]);
+
+    await logAdminAction(req, 'update_user', 'user', userId, `Обновлены данные пользователя ${updated.rows[0].email} (роль: ${updated.rows[0].role_name})`);
+
+    res.json({
+      success: true,
+      message: 'Данные пользователя обновлены',
+      data: updated.rows[0],
     });
   } catch (err) {
     next(err);
@@ -289,6 +482,8 @@ async function updateBookingStatus(req, res, next) {
       throw new AppError('Бронирование не найдено', 404);
     }
 
+    await logAdminAction(req, 'update_booking_status', 'booking', bookingId, `Статус бронирования #${bookingId} изменён на "${status}"`);
+
     res.json({
       success: true,
       message: `Статус бронирования успешно изменен на "${status}"`,
@@ -318,6 +513,83 @@ async function getAllBlocks(req, res, next) {
   }
 }
 
+async function updateUser(req, res, next) {
+  try {
+    const userId = parseInt(req.params.id, 10);
+    if (isNaN(userId)) throw new AppError('Некорректный ID пользователя', 400);
+
+    const { last_name, first_name, patronymic, email, phone, role_id, organization_id } = req.body;
+
+    const existing = await db.query('SELECT id, email FROM users WHERE id = $1', [userId]);
+    if (existing.rowCount === 0) {
+      throw new AppError('Пользователь не найден', 404);
+    }
+
+    if (email !== undefined) {
+      const normalizedEmail = String(email).trim().toLowerCase();
+      if (!normalizedEmail || !normalizedEmail.includes('@')) {
+        throw new AppError('Укажите корректный email', 400);
+      }
+      const dup = await db.query('SELECT id FROM users WHERE LOWER(email) = $1 AND id <> $2', [normalizedEmail, userId]);
+      if (dup.rowCount > 0) {
+        throw new AppError('Пользователь с таким email уже существует', 409);
+      }
+    }
+
+    if (role_id !== undefined) {
+      const rCheck = await db.query('SELECT id FROM roles WHERE id = $1', [role_id]);
+      if (rCheck.rowCount === 0) throw new AppError('Указанная роль не найдена', 400);
+    }
+
+    if (organization_id !== undefined && organization_id !== null && organization_id !== '') {
+      const oCheck = await db.query('SELECT id FROM organizations WHERE id = $1', [organization_id]);
+      if (oCheck.rowCount === 0) throw new AppError('Указанная организация не найдена', 400);
+    }
+
+    const updates = [];
+    const values = [];
+
+    if (last_name !== undefined) { values.push(String(last_name).trim()); updates.push(`last_name = $${values.length}`); }
+    if (first_name !== undefined) { values.push(String(first_name).trim()); updates.push(`first_name = $${values.length}`); }
+    if (patronymic !== undefined) { values.push(patronymic ? String(patronymic).trim() : null); updates.push(`patronymic = $${values.length}`); }
+    if (email !== undefined) { values.push(String(email).trim().toLowerCase()); updates.push(`email = $${values.length}`); }
+    if (phone !== undefined) { values.push(phone ? String(phone).trim() : null); updates.push(`phone = $${values.length}`); }
+    if (role_id !== undefined) { values.push(parseInt(role_id, 10)); updates.push(`role_id = $${values.length}`); }
+    if (organization_id !== undefined) {
+      const parsedOrg = organization_id === null || organization_id === '' ? null : parseInt(organization_id, 10);
+      values.push(parsedOrg);
+      updates.push(`organization_id = $${values.length}`);
+    }
+
+    if (updates.length > 0) {
+      values.push(userId);
+      await db.query(`UPDATE users SET ${updates.join(', ')} WHERE id = $${values.length}`, values);
+    }
+
+    const updated = await db.query(`
+      SELECT u.id, u.email, u.last_name, u.first_name, u.patronymic,
+             CONCAT_WS(' ', u.last_name, u.first_name, u.patronymic) AS full_name,
+             u.phone, u.role_id, r.name AS role_name,
+             u.organization_id, o.name AS organization_name, u.created_at,
+             (SELECT COUNT(*) FROM bookings b WHERE b.user_id = u.id)::int AS bookings_count
+      FROM users u
+      JOIN roles r ON u.role_id = r.id
+      LEFT JOIN organizations o ON u.organization_id = o.id
+      WHERE u.id = $1
+    `, [userId]);
+
+    await logAdminAction(req, 'update_user', 'user', userId, `Обновлены данные пользователя ${updated.rows[0].email} (роль: ${updated.rows[0].role_name})`);
+
+    res.json({
+      success: true,
+      message: 'Данные пользователя обновлены',
+      data: updated.rows[0],
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function createBlock(req, res, next) {
   try {
     const { venue_id, start_at, end_at, reason, note } = req.body;
@@ -341,6 +613,8 @@ async function createBlock(req, res, next) {
       [venue_id, startDate.toISOString(), endDate.toISOString(), reason, note || null]
     );
 
+    await logAdminAction(req, 'create_block', 'venue_block', result.rows[0].id, `Блокировка площадки #${venue_id}: ${reason}`);
+
     res.status(201).json({
       success: true,
       message: 'Площадка успешно заблокирована на указанный период',
@@ -361,10 +635,49 @@ async function deleteBlock(req, res, next) {
       throw new AppError('Блокировка не найдена', 404);
     }
 
+    await logAdminAction(req, 'delete_block', 'venue_block', blockId, `Снята блокировка #${blockId} (площадка #${result.rows[0].venue_id})`);
+
     res.json({
       success: true,
       message: 'Блокировка снята. Площадка снова доступна для бронирования',
       data: result.rows[0],
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+// 5. Журнал действий (логи для главного администратора)
+async function getAuditLogs(req, res, next) {
+  try {
+    await ensureAuditTable();
+    const { action, limit } = req.query;
+    const parsedLimit = Math.min(Math.max(parseInt(limit, 10) || 200, 1), 500);
+
+    const params = [];
+    let queryText = `
+      SELECT l.id, l.actor_user_id, l.actor_email,
+             CONCAT_WS(' ', u.last_name, u.first_name, u.patronymic) AS actor_full_name,
+             l.action, l.entity_type, l.entity_id, l.details, l.ip_address, l.created_at
+      FROM audit_logs l
+      LEFT JOIN users u ON l.actor_user_id = u.id
+      WHERE 1=1
+    `;
+
+    if (action) {
+      params.push(action);
+      queryText += ` AND l.action = $${params.length}`;
+    }
+
+    params.push(parsedLimit);
+    queryText += ` ORDER BY l.created_at DESC, l.id DESC LIMIT $${params.length}`;
+
+    const result = await db.query(queryText, params);
+
+    res.json({
+      success: true,
+      count: result.rowCount,
+      data: result.rows,
     });
   } catch (err) {
     next(err);
@@ -377,9 +690,11 @@ module.exports = {
   updateVenue,
   deleteVenue,
   getUsers,
+  updateUser,
   getAllBookings,
   updateBookingStatus,
   getAllBlocks,
   createBlock,
   deleteBlock,
+  getAuditLogs,
 };

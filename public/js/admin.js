@@ -1,15 +1,38 @@
 /**
- * Модуль административной панели (управление бронями, площадками, блокировками и пользователями).
+ * Модуль административной панели (управление бронями, площадками, блокировками, пользователями и логами).
  */
 
 let currentAdminTab = 'bookings';
 let cachedSportTypes = [];
 let cachedVenues = [];
+let cachedRoles = [];
+let cachedOrganizations = [];
+
+let cachedAdminBookings = [];
+let cachedAdminVenues = [];
+let cachedAdminBlocks = [];
+let cachedAdminUsers = [];
+let cachedAdminLogs = [];
+
+const adminSortState = {
+  bookings: { key: 'start_at', dir: 'desc' },
+  venues: { key: 'id', dir: 'asc' },
+  blocks: { key: 'start_at', dir: 'desc' },
+  users: { key: 'id', dir: 'asc' },
+  logs: { key: 'created_at', dir: 'desc' },
+};
 
 document.addEventListener('DOMContentLoaded', async () => {
   if (!requireAuth(['admin', 'venue_manager'])) return;
 
-  await loadSportTypesForModals();
+  const currentUser = getUser();
+  if (currentUser && currentUser.role_name === 'admin') {
+    document.getElementById('admin-tab-logs')?.classList.remove('hidden');
+  } else {
+    document.getElementById('admin-tab-users')?.classList.add('hidden');
+  }
+
+  await loadDictionariesForModals();
   await loadVenuesForModals();
 
   setupAdminForms();
@@ -20,10 +43,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 function switchAdminTab(tab) {
   currentAdminTab = tab;
 
-  const tabs = ['bookings', 'venues', 'blocks', 'users'];
+  const tabs = ['bookings', 'venues', 'blocks', 'users', 'logs'];
   tabs.forEach(t => {
     const btn = document.getElementById(`admin-tab-${t}`);
     const sec = document.getElementById(`section-${t}`);
+    if (!btn || !sec) return;
     if (t === tab) {
       btn.className = 'pb-3 text-[#16a34a] border-b-2 border-[#16a34a] whitespace-nowrap transition';
       sec.classList.remove('hidden');
@@ -37,6 +61,67 @@ function switchAdminTab(tab) {
   if (tab === 'venues') loadAdminVenues();
   if (tab === 'blocks') loadAdminBlocks();
   if (tab === 'users') loadAdminUsers();
+  if (tab === 'logs') loadAdminLogs();
+}
+
+// Универсальная сортировка таблиц
+function setAdminSort(table, key) {
+  const state = adminSortState[table];
+  if (!state) return;
+
+  if (state.key === key) {
+    state.dir = state.dir === 'asc' ? 'desc' : 'asc';
+  } else {
+    state.key = key;
+    state.dir = 'asc';
+  }
+
+  if (table === 'bookings') renderAdminBookings();
+  if (table === 'venues') renderAdminVenues();
+  if (table === 'blocks') renderAdminBlocks();
+  if (table === 'users') renderAdminUsers();
+  if (table === 'logs') renderAdminLogs();
+}
+
+function sortAdminList(list, table) {
+  const state = adminSortState[table];
+  if (!state) return list;
+  const { key, dir } = state;
+  const mult = dir === 'asc' ? 1 : -1;
+
+  return [...list].sort((a, b) => {
+    let va = a[key];
+    let vb = b[key];
+
+    if (va === null || va === undefined) va = '';
+    if (vb === null || vb === undefined) vb = '';
+
+    if (typeof va === 'boolean' || typeof vb === 'boolean') {
+      return ((va === vb ? 0 : va ? 1 : -1)) * mult;
+    }
+
+    if (typeof va === 'number' && typeof vb === 'number') {
+      return (va - vb) * mult;
+    }
+
+    const sa = String(va).toLowerCase();
+    const sb = String(vb).toLowerCase();
+    return sa.localeCompare(sb, 'ru', { numeric: true }) * mult;
+  });
+}
+
+function updateSortIndicators(table) {
+  const state = adminSortState[table];
+  document.querySelectorAll(`[data-sort-ind^="${table}:"]`).forEach(el => {
+    const [, col] = el.getAttribute('data-sort-ind').split(':');
+    if (state && state.key === col) {
+      el.textContent = state.dir === 'asc' ? ' ▲' : ' ▼';
+      el.className = 'text-[#16a34a]';
+    } else {
+      el.textContent = ' ⇅';
+      el.className = 'text-slate-300';
+    }
+  });
 }
 
 // 1. ЗАГРУЗКА И УПРАВЛЕНИЕ БРОНИРОВАНИЯМИ
@@ -52,60 +137,67 @@ async function loadAdminBookings() {
     if (statusFilter) params.status = statusFilter;
 
     const res = await api.get('/admin/bookings', { params });
-    const bookings = res.data || [];
-    countEl.textContent = `Всего: ${bookings.length}`;
-
-    if (bookings.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="6" class="p-8 text-center text-slate-400 text-xs">Бронирований не найдено</td></tr>`;
-      return;
-    }
-
-    const statusBadges = {
-      confirmed: '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">Подтверждено</span>',
-      pending: '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">На согласовании</span>',
-      cancelled: '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 line-through">Отменено</span>',
-    };
-
-    tbody.innerHTML = bookings.map(b => `
-      <tr class="hover:bg-slate-50/80 transition">
-        <td class="p-3.5">
-          <span class="font-bold text-slate-900 block text-xs">№ ${b.id} — ${escapeHtml(b.venue_name)}</span>
-          <span class="text-[11px] text-slate-400 block">${escapeHtml(b.sport_type_name)}</span>
-        </td>
-        <td class="p-3.5">
-          <span class="font-semibold text-slate-800 block">${escapeHtml(b.organization_name || 'Без ОУ')}</span>
-          <span class="text-[11px] text-slate-500">${escapeHtml(b.user_full_name || [b.user_last_name, b.user_first_name, b.user_patronymic].filter(Boolean).join(' ') || 'Пользователь')} (${escapeHtml(b.user_email)})</span>
-        </td>
-        <td class="p-3.5 whitespace-nowrap">
-          <span class="font-semibold text-slate-800 block">${formatDate(b.start_at)}</span>
-          <span class="text-[11px] text-[#166534] font-medium">${formatTime(b.start_at)} — ${formatTime(b.end_at)}</span>
-        </td>
-        <td class="p-3.5">
-          <span class="block truncate max-w-xs text-slate-700" title="${escapeHtml(b.purpose)}">${escapeHtml(b.purpose)}</span>
-          <span class="text-[11px] text-slate-400">Участников: <b>${b.participants_count}</b></span>
-        </td>
-        <td class="p-3.5">
-          ${statusBadges[b.status] || b.status}
-        </td>
-        <td class="p-3.5 text-right whitespace-nowrap">
-          <div class="flex items-center justify-end gap-1.5">
-            ${b.status !== 'confirmed' ? `
-              <button onclick="changeBookingStatus(${b.id}, 'confirmed')" class="px-2.5 py-1 text-[11px] font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-lg transition" title="Подтвердить">
-                ✓
-              </button>
-            ` : ''}
-            ${b.status !== 'cancelled' ? `
-              <button onclick="changeBookingStatus(${b.id}, 'cancelled')" class="px-2.5 py-1 text-[11px] font-semibold bg-red-50 hover:bg-red-100 text-red-600 rounded-lg transition" title="Отменить">
-                ✕
-              </button>
-            ` : ''}
-          </div>
-        </td>
-      </tr>
-    `).join('');
+    cachedAdminBookings = res.data || [];
+    countEl.textContent = `Всего: ${cachedAdminBookings.length}`;
+    renderAdminBookings();
   } catch (err) {
     tbody.innerHTML = `<tr><td colspan="6" class="p-8 text-center text-red-500 text-xs">${escapeHtml(err.error || 'Ошибка')}</td></tr>`;
   }
+}
+
+function renderAdminBookings() {
+  const tbody = document.getElementById('admin-bookings-tbody');
+  updateSortIndicators('bookings');
+
+  const bookings = sortAdminList(cachedAdminBookings, 'bookings');
+  if (bookings.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="6" class="p-8 text-center text-slate-400 text-xs">Бронирований не найдено</td></tr>`;
+    return;
+  }
+
+  const statusBadges = {
+    confirmed: '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">Подтверждено</span>',
+    pending: '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">На согласовании</span>',
+    cancelled: '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 line-through">Отменено</span>',
+  };
+
+  tbody.innerHTML = bookings.map(b => `
+    <tr class="hover:bg-slate-50/80 transition">
+      <td class="p-3.5">
+        <span class="font-bold text-slate-900 block text-xs">№ ${b.id} — ${escapeHtml(b.venue_name)}</span>
+        <span class="text-[11px] text-slate-400 block">${escapeHtml(b.sport_type_name)}</span>
+      </td>
+      <td class="p-3.5">
+        <span class="font-semibold text-slate-800 block">${escapeHtml(b.organization_name || 'Без ОУ')}</span>
+        <span class="text-[11px] text-slate-500">${escapeHtml(b.user_full_name || [b.user_last_name, b.user_first_name, b.user_patronymic].filter(Boolean).join(' ') || 'Пользователь')} (${escapeHtml(b.user_email)})</span>
+      </td>
+      <td class="p-3.5 whitespace-nowrap">
+        <span class="font-semibold text-slate-800 block">${formatDate(b.start_at)}</span>
+        <span class="text-[11px] text-[#166534] font-medium">${formatTime(b.start_at)} — ${formatTime(b.end_at)}</span>
+      </td>
+      <td class="p-3.5">
+        <span class="block truncate max-w-xs text-slate-700" title="${escapeHtml(b.purpose)}">${escapeHtml(b.purpose)}</span>
+        <span class="text-[11px] text-slate-400">Участников: <b>${b.participants_count}</b></span>
+      </td>
+      <td class="p-3.5">
+        ${statusBadges[b.status] || b.status}
+      </td>
+      <td class="p-3.5 text-right whitespace-nowrap">
+        <div class="flex items-center justify-end gap-1.5">
+          ${b.status !== 'confirmed' ? `
+            <button onclick="changeBookingStatus(${b.id}, 'confirmed')" class="px-2.5 py-1 text-[11px] font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-lg transition" title="Подтвердить">
+              ✓
+            </button>
+          ` : ''}
+          ${b.status !== 'cancelled' ? `
+            <button onclick="changeBookingStatus(${b.id}, 'cancelled')" class="px-2.5 py-1 text-[11px] font-semibold bg-red-50 hover:bg-red-100 text-red-600 rounded-lg transition" title="Отменить">
+              ✕
+            </button>
+          ` : ''}
+        </div>
+      </td>
+    </tr>
+  `).join('');
 }
 
 async function changeBookingStatus(id, newStatus) {
@@ -125,47 +217,54 @@ async function loadAdminVenues() {
 
   try {
     const res = await api.get('/admin/venues');
-    const venues = res.data || [];
-
-    if (venues.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="8" class="p-8 text-center text-slate-400 text-xs">Площадок не найдено</td></tr>`;
-      return;
-    }
-
-    tbody.innerHTML = venues.map(v => `
-      <tr class="hover:bg-slate-50/80 transition">
-        <td class="p-3.5 font-bold text-slate-500">#${v.id}</td>
-        <td class="p-3.5">
-          <span class="font-bold text-slate-900 block">${escapeHtml(v.name)}</span>
-          <span class="text-[11px] text-slate-400">${escapeHtml(v.dimensions || '')} • ${escapeHtml(v.surface_type || '')}</span>
-        </td>
-        <td class="p-3.5">
-          <span class="px-2 py-0.5 rounded bg-[#dcfce7] text-[#166534] font-semibold text-[10px]">${escapeHtml(v.sport_type_name)}</span>
-        </td>
-        <td class="p-3.5 text-slate-600 truncate max-w-xs">
-          <span>${escapeHtml(v.address)}</span>
-          <span class="block text-[10px] text-slate-400">${escapeHtml(v.district || '—')} район (${v.bank === 'left' ? 'левый берег' : 'правый берег'})</span>
-        </td>
-        <td class="p-3.5 text-[11px] text-slate-500">
-          ${v.has_lighting ? '💡 Освещение ' : ''}
-          ${v.has_fence ? '🛡️ Ограждение' : ''}
-        </td>
-        <td class="p-3.5 font-bold text-slate-700 text-center">${v.total_bookings}</td>
-        <td class="p-3.5">
-          ${v.is_active 
-            ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">Активна</span>' 
-            : '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500">Скрыта</span>'}
-        </td>
-        <td class="p-3.5 text-right whitespace-nowrap">
-          <button onclick="toggleVenueActive(${v.id}, ${v.is_active})" class="px-2.5 py-1 text-[11px] font-semibold ${v.is_active ? 'bg-amber-50 hover:bg-amber-100 text-amber-700' : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'} rounded-lg transition">
-            ${v.is_active ? 'Деактивировать' : 'Активировать'}
-          </button>
-        </td>
-      </tr>
-    `).join('');
+    cachedAdminVenues = res.data || [];
+    renderAdminVenues();
   } catch (err) {
     tbody.innerHTML = `<tr><td colspan="8" class="p-8 text-center text-red-500 text-xs">${escapeHtml(err.error || 'Ошибка')}</td></tr>`;
   }
+}
+
+function renderAdminVenues() {
+  const tbody = document.getElementById('admin-venues-tbody');
+  updateSortIndicators('venues');
+
+  const venues = sortAdminList(cachedAdminVenues, 'venues');
+  if (venues.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="8" class="p-8 text-center text-slate-400 text-xs">Площадок не найдено</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = venues.map(v => `
+    <tr class="hover:bg-slate-50/80 transition">
+      <td class="p-3.5 font-bold text-slate-500">#${v.id}</td>
+      <td class="p-3.5">
+        <span class="font-bold text-slate-900 block">${escapeHtml(v.name)}</span>
+        <span class="text-[11px] text-slate-400">${escapeHtml(v.dimensions || '')} • ${escapeHtml(v.surface_type || '')}</span>
+      </td>
+      <td class="p-3.5">
+        <span class="px-2 py-0.5 rounded bg-[#dcfce7] text-[#166534] font-semibold text-[10px]">${escapeHtml(v.sport_type_name)}</span>
+      </td>
+      <td class="p-3.5 text-slate-600 truncate max-w-xs">
+        <span>${escapeHtml(v.address)}</span>
+        <span class="block text-[10px] text-slate-400">${escapeHtml(v.district || '—')} район (${v.bank === 'left' ? 'левый берег' : 'правый берег'})</span>
+      </td>
+      <td class="p-3.5 text-[11px] text-slate-500">
+        ${v.has_lighting ? '💡 Освещение ' : ''}
+        ${v.has_fence ? '🛡️ Ограждение' : ''}
+      </td>
+      <td class="p-3.5 font-bold text-slate-700 text-center">${v.total_bookings}</td>
+      <td class="p-3.5">
+        ${v.is_active
+          ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">Активна</span>'
+          : '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500">Скрыта</span>'}
+      </td>
+      <td class="p-3.5 text-right whitespace-nowrap">
+        <button onclick="toggleVenueActive(${v.id}, ${v.is_active})" class="px-2.5 py-1 text-[11px] font-semibold ${v.is_active ? 'bg-amber-50 hover:bg-amber-100 text-amber-700' : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'} rounded-lg transition">
+          ${v.is_active ? 'Деактивировать' : 'Активировать'}
+        </button>
+      </td>
+    </tr>
+  `).join('');
 }
 
 async function toggleVenueActive(id, currentActive) {
@@ -189,36 +288,43 @@ async function loadAdminBlocks() {
 
   try {
     const res = await api.get('/admin/blocks');
-    const blocks = res.data || [];
-
-    if (blocks.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="6" class="p-8 text-center text-slate-400 text-xs">Активных блокировок нет</td></tr>`;
-      return;
-    }
-
-    tbody.innerHTML = blocks.map(b => `
-      <tr class="hover:bg-slate-50/80 transition">
-        <td class="p-3.5 font-bold text-slate-500">#${b.id}</td>
-        <td class="p-3.5">
-          <span class="font-bold text-slate-900 block">${escapeHtml(b.venue_name)}</span>
-          <span class="text-[11px] text-slate-400">${escapeHtml(b.venue_address)}</span>
-        </td>
-        <td class="p-3.5 whitespace-nowrap">
-          <span class="font-semibold text-amber-800 block">${formatDateTime(b.start_at)}</span>
-          <span class="text-[11px] text-slate-500">до ${formatDateTime(b.end_at)}</span>
-        </td>
-        <td class="p-3.5 font-semibold text-slate-800">${escapeHtml(b.reason)}</td>
-        <td class="p-3.5 text-slate-500 text-[11px]">${escapeHtml(b.note || '—')}</td>
-        <td class="p-3.5 text-right whitespace-nowrap">
-          <button onclick="handleDeleteBlock(${b.id})" class="px-2.5 py-1 text-[11px] font-semibold bg-red-50 hover:bg-red-100 text-red-600 rounded-lg transition">
-            Снять блокировку
-          </button>
-        </td>
-      </tr>
-    `).join('');
+    cachedAdminBlocks = res.data || [];
+    renderAdminBlocks();
   } catch (err) {
     tbody.innerHTML = `<tr><td colspan="6" class="p-8 text-center text-red-500 text-xs">${escapeHtml(err.error || 'Ошибка')}</td></tr>`;
   }
+}
+
+function renderAdminBlocks() {
+  const tbody = document.getElementById('admin-blocks-tbody');
+  updateSortIndicators('blocks');
+
+  const blocks = sortAdminList(cachedAdminBlocks, 'blocks');
+  if (blocks.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="6" class="p-8 text-center text-slate-400 text-xs">Активных блокировок нет</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = blocks.map(b => `
+    <tr class="hover:bg-slate-50/80 transition">
+      <td class="p-3.5 font-bold text-slate-500">#${b.id}</td>
+      <td class="p-3.5">
+        <span class="font-bold text-slate-900 block">${escapeHtml(b.venue_name)}</span>
+        <span class="text-[11px] text-slate-400">${escapeHtml(b.venue_address)}</span>
+      </td>
+      <td class="p-3.5 whitespace-nowrap">
+        <span class="font-semibold text-amber-800 block">${formatDateTime(b.start_at)}</span>
+        <span class="text-[11px] text-slate-500">до ${formatDateTime(b.end_at)}</span>
+      </td>
+      <td class="p-3.5 font-semibold text-slate-800">${escapeHtml(b.reason)}</td>
+      <td class="p-3.5 text-slate-500 text-[11px]">${escapeHtml(b.note || '—')}</td>
+      <td class="p-3.5 text-right whitespace-nowrap">
+        <button onclick="handleDeleteBlock(${b.id})" class="px-2.5 py-1 text-[11px] font-semibold bg-red-50 hover:bg-red-100 text-red-600 rounded-lg transition">
+          Снять блокировку
+        </button>
+      </td>
+    </tr>
+  `).join('');
 }
 
 async function handleDeleteBlock(id) {
@@ -234,43 +340,155 @@ async function handleDeleteBlock(id) {
   }
 }
 
-// 4. ЗАГРУЗКА СПИСКА ПОЛЬЗОВАТЕЛЕЙ
+// 4. ЗАГРУЗКА И РЕДАКТИРОВАНИЕ ПОЛЬЗОВАТЕЛЕЙ
 async function loadAdminUsers() {
   const tbody = document.getElementById('admin-users-tbody');
-  tbody.innerHTML = `<tr><td colspan="7" class="p-8 text-center text-slate-400 text-xs">Загрузка...</td></tr>`;
+  tbody.innerHTML = `<tr><td colspan="8" class="p-8 text-center text-slate-400 text-xs">Загрузка...</td></tr>`;
 
   try {
     const res = await api.get('/admin/users');
-    const users = res.data || [];
-
-    tbody.innerHTML = users.map(u => `
-      <tr class="hover:bg-slate-50/80 transition">
-        <td class="p-3.5 font-bold text-slate-500">#${u.id}</td>
-        <td class="p-3.5 font-bold text-slate-900">${escapeHtml(u.full_name || [u.last_name, u.first_name, u.patronymic].filter(Boolean).join(' ') || 'Пользователь')}</td>
-        <td class="p-3.5 text-slate-600">${escapeHtml(u.email)}</td>
-        <td class="p-3.5 text-slate-500">${escapeHtml(u.phone || '—')}</td>
-        <td class="p-3.5">
-          <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#dcfce7] text-[#166534]">
-            ${escapeHtml(u.role_name)}
-          </span>
-        </td>
-        <td class="p-3.5 text-slate-600">${escapeHtml(u.organization_name || '—')}</td>
-        <td class="p-3.5 font-bold text-slate-800 text-center">${u.bookings_count}</td>
-      </tr>
-    `).join('');
+    cachedAdminUsers = res.data || [];
+    renderAdminUsers();
   } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="7" class="p-8 text-center text-red-500 text-xs">${escapeHtml(err.error || 'Ошибка доступа к списку пользователей')}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" class="p-8 text-center text-red-500 text-xs">${escapeHtml(err.error || 'Ошибка доступа к списку пользователей')}</td></tr>`;
   }
 }
 
+function renderAdminUsers() {
+  const tbody = document.getElementById('admin-users-tbody');
+  updateSortIndicators('users');
+
+  const users = sortAdminList(cachedAdminUsers, 'users');
+  if (users.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="8" class="p-8 text-center text-slate-400 text-xs">Пользователей не найдено</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = users.map(u => `
+    <tr class="hover:bg-slate-50/80 transition">
+      <td class="p-3.5 font-bold text-slate-500">#${u.id}</td>
+      <td class="p-3.5 font-bold text-slate-900">${escapeHtml(u.full_name || [u.last_name, u.first_name, u.patronymic].filter(Boolean).join(' ') || 'Пользователь')}</td>
+      <td class="p-3.5 text-slate-600">${escapeHtml(u.email)}</td>
+      <td class="p-3.5 text-slate-500">${escapeHtml(u.phone || '—')}</td>
+      <td class="p-3.5">
+        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#dcfce7] text-[#166534]">
+          ${escapeHtml(u.role_name)}
+        </span>
+      </td>
+      <td class="p-3.5 text-slate-600">${escapeHtml(u.organization_name || '—')}</td>
+      <td class="p-3.5 font-bold text-slate-800 text-center">${u.bookings_count}</td>
+      <td class="p-3.5 text-right whitespace-nowrap">
+        <button onclick="openEditUserModal(${u.id})" class="px-2.5 py-1 text-[11px] font-semibold bg-slate-100 hover:bg-[#dcfce7] text-slate-700 hover:text-[#166534] rounded-lg transition">
+          Редактировать
+        </button>
+      </td>
+    </tr>
+  `).join('');
+}
+
+function openEditUserModal(userId) {
+  const user = cachedAdminUsers.find(u => u.id === userId);
+  if (!user) return;
+
+  document.getElementById('edit-user-id').value = user.id;
+  document.getElementById('edit-user-lastname').value = user.last_name || '';
+  document.getElementById('edit-user-firstname').value = user.first_name || '';
+  document.getElementById('edit-user-patronymic').value = user.patronymic || '';
+  document.getElementById('edit-user-email').value = user.email || '';
+  document.getElementById('edit-user-phone').value = user.phone || '';
+  document.getElementById('edit-user-role').value = String(user.role_id || 1);
+  document.getElementById('edit-user-org').value = user.organization_id ? String(user.organization_id) : '';
+
+  document.getElementById('edit-user-modal').classList.remove('hidden');
+}
+
+function closeEditUserModal() {
+  document.getElementById('edit-user-modal').classList.add('hidden');
+}
+
+// 5. ЖУРНАЛ ДЕЙСТВИЙ (ЛОГИ ДЛЯ ГА)
+async function loadAdminLogs() {
+  const tbody = document.getElementById('admin-logs-tbody');
+  const countEl = document.getElementById('admin-logs-count');
+  const actionFilter = document.getElementById('admin-filter-log-action')?.value || '';
+
+  tbody.innerHTML = `<tr><td colspan="7" class="p-8 text-center text-slate-400 text-xs">Загрузка...</td></tr>`;
+
+  try {
+    const params = {};
+    if (actionFilter) params.action = actionFilter;
+
+    const res = await api.get('/admin/logs', { params });
+    cachedAdminLogs = res.data || [];
+    if (countEl) countEl.textContent = `Записей: ${cachedAdminLogs.length}`;
+    renderAdminLogs();
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="7" class="p-8 text-center text-red-500 text-xs">${escapeHtml(err.error || 'Ошибка загрузки логов')}</td></tr>`;
+  }
+}
+
+function renderAdminLogs() {
+  const tbody = document.getElementById('admin-logs-tbody');
+  updateSortIndicators('logs');
+
+  const logs = sortAdminList(cachedAdminLogs, 'logs');
+  if (logs.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="7" class="p-8 text-center text-slate-400 text-xs">Записей в журнале пока нет</td></tr>`;
+    return;
+  }
+
+  const actionLabels = {
+    update_booking_status: 'Статус брони',
+    update_user: 'Редакт. пользователя',
+    create_venue: 'Создана площадка',
+    update_venue: 'Обновлена площадка',
+    delete_venue: 'Скрыта площадка',
+    create_block: 'Блокировка',
+    delete_block: 'Снятие блокировки',
+  };
+
+  tbody.innerHTML = logs.map(l => `
+    <tr class="hover:bg-slate-50/80 transition">
+      <td class="p-3.5 font-bold text-slate-500">#${l.id}</td>
+      <td class="p-3.5 whitespace-nowrap text-slate-700">${formatDateTime(l.created_at)}</td>
+      <td class="p-3.5">
+        <span class="font-semibold text-slate-800 block">${escapeHtml(l.actor_full_name || 'Администратор')}</span>
+        <span class="text-[11px] text-slate-400">${escapeHtml(l.actor_email || '—')}</span>
+      </td>
+      <td class="p-3.5">
+        <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[10px]">
+          ${escapeHtml(actionLabels[l.action] || l.action)}
+        </span>
+      </td>
+      <td class="p-3.5 text-slate-600">${escapeHtml(l.entity_type)}${l.entity_id ? ` #${l.entity_id}` : ''}</td>
+      <td class="p-3.5 text-slate-700 max-w-md">${escapeHtml(l.details || '—')}</td>
+      <td class="p-3.5 text-slate-400 text-[11px] whitespace-nowrap">${escapeHtml(l.ip_address || '—')}</td>
+    </tr>
+  `).join('');
+}
+
 // ЗАГРУЗКА СПРАВОЧНИКОВ ДЛЯ МОДАЛОК
-async function loadSportTypesForModals() {
+async function loadDictionariesForModals() {
   try {
     const res = await api.get('/auth/dictionaries');
     cachedSportTypes = res.data?.sport_types || [];
-    const select = document.getElementById('venue-new-sport');
-    if (select) {
-      select.innerHTML = cachedSportTypes.map(st => `<option value="${st.id}">${escapeHtml(st.name)}</option>`).join('');
+    cachedRoles = res.data?.roles || [];
+    cachedOrganizations = res.data?.organizations || [];
+
+    const sportSelect = document.getElementById('venue-new-sport');
+    if (sportSelect) {
+      sportSelect.innerHTML = cachedSportTypes.map(st => `<option value="${st.id}">${escapeHtml(st.name)}</option>`).join('');
+    }
+
+    const roleSelect = document.getElementById('edit-user-role');
+    if (roleSelect) {
+      roleSelect.innerHTML = cachedRoles.map(r => `<option value="${r.id}">${escapeHtml(r.name)} — ${escapeHtml(r.description || '')}</option>`).join('');
+    }
+
+    const orgSelect = document.getElementById('edit-user-org');
+    if (orgSelect) {
+      orgSelect.innerHTML = '<option value="">Без привязки к ОУ</option>' +
+        cachedOrganizations.map(o => `<option value="${o.id}">${escapeHtml(o.name)}</option>`).join('');
     }
   } catch (e) {}
 }
@@ -297,7 +515,6 @@ function closeCreateVenueModal() {
 
 // МОДАЛКИ: БЛОКИРОВКА ПЛОЩАДКИ
 function openCreateBlockModal() {
-  // Предзаполнение дат (с завтрашнего утра на 8 часов)
   const tomorrow = new Date();
   tomorrow.setDate(tomorrow.getDate() + 1);
   tomorrow.setHours(8, 0, 0, 0);
@@ -322,6 +539,37 @@ function closeCreateBlockModal() {
 
 // НАСТРОЙКА ОБРАБОТЧИКОВ ФОРМ МОДАЛОК
 function setupAdminForms() {
+  // Редактирование пользователя
+  document.getElementById('edit-user-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const userId = document.getElementById('edit-user-id').value;
+    const orgVal = document.getElementById('edit-user-org').value;
+
+    const payload = {
+      last_name: document.getElementById('edit-user-lastname').value.trim(),
+      first_name: document.getElementById('edit-user-firstname').value.trim(),
+      patronymic: document.getElementById('edit-user-patronymic').value.trim() || null,
+      email: document.getElementById('edit-user-email').value.trim(),
+      phone: document.getElementById('edit-user-phone').value.trim() || null,
+      role_id: parseInt(document.getElementById('edit-user-role').value, 10),
+      organization_id: orgVal ? parseInt(orgVal, 10) : null,
+    };
+
+    const btn = document.getElementById('edit-user-btn');
+    btn.disabled = true;
+
+    try {
+      await api.patch(`/admin/users/${userId}`, payload);
+      closeEditUserModal();
+      showSuccess('Пользователь обновлён', 'Изменения сохранены в базе данных.');
+      loadAdminUsers();
+    } catch (err) {
+      showError('Ошибка сохранения', err.error || 'Не удалось обновить пользователя');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   // Создание площадки
   document.getElementById('create-venue-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();

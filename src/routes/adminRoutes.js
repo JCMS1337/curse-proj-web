@@ -18,6 +18,10 @@ router.delete('/venues/:id', adminController.deleteVenue);
 
 // Пользователи (только системный администратор)
 router.get('/users', requireRole('admin'), adminController.getUsers);
+router.patch('/users/:id', requireRole('admin'), adminController.updateUser);
+
+// Журнал действий / логи (только системный администратор)
+router.get('/logs', requireRole('admin'), adminController.getAuditLogs);
 
 // Бронирования
 router.get('/bookings', adminController.getAllBookings);
