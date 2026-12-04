@@ -13,7 +13,7 @@ async function runSeed() {
   const clientConfig = process.env.DATABASE_URL
     ? {
         connectionString: process.env.DATABASE_URL,
-        ssl: { rejectUnauthorized: false },
+        ssl: { rejectUnauthorized: process.env.DB_SSL_INSECURE !== 'true' },
       }
     : {
         host: process.env.DB_HOST || 'localhost',

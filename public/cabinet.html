@@ -3,60 +3,98 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Личный кабинет преподавателя — SportBook</title>
-  <!-- Tailwind CSS -->
+  <title>Личный кабинет — SportBook</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Axios & SweetAlert2 -->
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'Segoe UI', 'Roboto', 'Arial', 'sans-serif'] },
+        },
+      },
+    };
+  </script>
   <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-  <!-- Custom Styles -->
   <link rel="stylesheet" href="/css/styles.css">
   <link rel="icon" type="image/svg+xml" href="/img/logo.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="/img/favicon-32.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/img/favicon-180.png">
 </head>
-<body class="bg-[#f0fdf4]/40 text-[#1f2937] min-h-screen flex flex-col antialiased">
+<body class="bg-[#F5F6F7] text-[#1A1A1A] min-h-screen flex flex-col antialiased">
 
   <!-- Навигационная панель -->
-  <header class="sticky top-0 z-50 bg-white/95 backdrop-blur border-b border-[#d1fae5]">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-      <a href="/index.html" class="flex items-center gap-3">
-        <img src="/img/logo.svg" alt="SportBook" class="site-logo h-10 w-10">
+  <header class="sticky top-0 z-40 bg-white border-b border-[#E5E7EB]">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <a href="/index.html" class="flex items-center gap-3 flex-shrink-0">
+        <img src="/img/logo.svg" alt="SportBook" class="site-logo">
         <div class="flex flex-col">
-          <span class="font-bold text-lg text-slate-900 leading-tight">SportBook</span>
-          <span class="text-xs text-[#166534] font-medium">Бронирование площадок</span>
+          <span class="font-bold text-lg text-[#1A1A1A] leading-tight">SportBook</span>
+          <span class="text-xs text-[#6B7280] font-medium">Бронирование площадок</span>
         </div>
       </a>
 
-      <nav class="hidden md:flex items-center gap-8 text-sm font-medium text-slate-600">
-        <a href="/index.html" class="hover:text-[#16a34a] transition">Главная</a>
-        <a href="/venues.html" class="hover:text-[#16a34a] transition">Каталог площадок и карта</a>
-        <a id="nav-cabinet-link" href="/cabinet.html" class="text-[#16a34a] font-semibold">Мои бронирования</a>
-        <a id="nav-admin-link" href="/admin.html" class="hidden hover:text-[#16a34a] transition">Управление</a>
+      <nav class="hidden lg:flex items-center gap-6 text-sm font-medium text-[#6B7280] h-full">
+        <a href="/index.html" class="h-full inline-flex items-center hover:text-[#1A1A1A] transition whitespace-nowrap">Главная</a>
+        <a href="/venues.html" class="h-full inline-flex items-center hover:text-[#1A1A1A] transition whitespace-nowrap">Каталог и карта</a>
+        <a id="nav-cabinet-link" href="/cabinet.html" class="h-full inline-flex items-center text-[#1A1A1A] font-semibold border-b-2 border-[#16A34A] whitespace-nowrap">Мои бронирования</a>
+        <a id="nav-admin-link" href="/admin.html" class="hidden h-full inline-flex items-center hover:text-[#1A1A1A] transition whitespace-nowrap">Управление</a>
       </nav>
 
-      <div id="nav-auth-container"></div>
+      <div class="flex items-center gap-2">
+        <div id="nav-auth-container"></div>
+        <button id="mobile-menu-btn" type="button" aria-label="Открыть меню" class="lg:hidden min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-[#1A1A1A] hover:bg-[#F3F4F6] transition">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+      </div>
     </div>
   </header>
 
-  <!-- Основной контент личного кабинета -->
-  <main class="flex-grow max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full">
-    
-    <!-- Карточка профиля пользователя -->
-    <div class="bg-white rounded-2xl border border-[#d1fae5] shadow-sm p-6 mb-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
+  <!-- Выдвижное меню для узких экранов -->
+  <div id="mobile-menu-drawer" class="fixed inset-0 z-50 hidden lg:hidden">
+    <div id="mobile-menu-backdrop" class="fixed inset-0 bg-[#1A1A1A]/40"></div>
+    <div class="fixed top-0 right-0 bottom-0 w-72 max-w-[85vw] bg-white border-l border-[#E5E7EB] p-6 flex flex-col justify-between overflow-y-auto">
+      <div>
+        <div class="flex items-center justify-between pb-4 border-b border-[#E5E7EB] mb-4">
+          <span class="font-semibold text-base text-[#1A1A1A]">Меню</span>
+          <button id="mobile-menu-close" type="button" aria-label="Закрыть меню" class="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-[#6B7280] hover:bg-[#F3F4F6]">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+        <nav class="flex flex-col gap-1 text-sm font-medium text-[#6B7280]">
+          <a href="/index.html" class="px-3 py-2.5 rounded-xl hover:bg-[#F3F4F6] text-[#1A1A1A]">Главная</a>
+          <a href="/venues.html" class="px-3 py-2.5 rounded-xl hover:bg-[#F3F4F6] text-[#1A1A1A]">Каталог и карта</a>
+          <a id="mobile-nav-cabinet-link" href="/cabinet.html" class="px-3 py-2.5 rounded-xl bg-[#DCFCE7] text-[#166534] font-semibold">Мои бронирования</a>
+          <a id="mobile-nav-admin-link" href="/admin.html" class="hidden px-3 py-2.5 rounded-xl hover:bg-[#F3F4F6] text-[#1A1A1A]">Управление</a>
+        </nav>
+      </div>
+      <div id="mobile-nav-auth-container"></div>
+    </div>
+  </div>
+
+  <!-- Основной контент -->
+  <main class="flex-grow max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full space-y-6">
+
+    <!-- Карточка профиля -->
+    <div class="sb-card p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
       <div class="flex items-center gap-4">
-        <div class="w-16 h-16 rounded-2xl bg-[#dcfce7] text-[#166534] flex items-center justify-center text-xl font-extrabold flex-shrink-0">
+        <div class="w-16 h-16 rounded-full bg-[#DCFCE7] text-[#166534] flex items-center justify-center text-xl font-bold flex-shrink-0">
           <span id="user-avatar-initials">ИИ</span>
         </div>
         <div>
-          <div class="flex items-center gap-2 flex-wrap">
-            <h1 id="user-name" class="text-xl font-bold text-slate-900">Загрузка профиля...</h1>
-            <span id="user-role-badge" class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-[#dcfce7] text-[#166534]">
-              Учитель
-            </span>
+          <div class="flex items-center gap-2.5 flex-wrap">
+            <h1 id="user-name" class="text-xl font-bold text-[#1A1A1A]">Загрузка профиля...</h1>
+            <span id="user-role-badge" class="sb-badge sb-badge-success">Учитель</span>
           </div>
-          <p id="user-org" class="text-xs text-slate-500 mt-1 font-medium">Образовательное учреждение</p>
-          <div class="flex items-center gap-4 text-xs text-slate-400 mt-2">
+          <p id="user-org" class="text-sm text-[#6B7280] mt-1">Образовательное учреждение</p>
+          <div class="flex items-center gap-3 text-xs text-[#6B7280] mt-1.5 flex-wrap">
             <span id="user-email">email@school.ru</span>
             <span>•</span>
             <span id="user-phone">+7 (000) 000-00-00</span>
@@ -65,107 +103,94 @@
       </div>
 
       <div class="flex items-center flex-wrap gap-2.5">
-        <button type="button" onclick="openProfileModal()" id="btn-edit-profile" class="px-4 py-2.5 bg-white border border-[#16a34a] text-[#166534] hover:bg-[#f0fdf4] rounded-xl text-xs font-semibold shadow-sm transition flex items-center gap-1.5">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-          </svg>
+        <button type="button" onclick="openProfileModal()" id="btn-edit-profile" class="sb-btn sb-btn-secondary sb-btn-sm">
           Редактировать профиль
         </button>
-
-        <button type="button" onclick="openPasswordModal()" id="btn-change-password" class="px-4 py-2.5 bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-xl text-xs font-semibold shadow-sm transition flex items-center gap-1.5">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
-          </svg>
+        <button type="button" onclick="openPasswordModal()" id="btn-change-password" class="sb-btn sb-btn-secondary sb-btn-sm">
           Сменить пароль
         </button>
-
-        <a href="/venues.html" class="px-5 py-2.5 bg-[#16a34a] hover:bg-[#15803d] text-white rounded-xl text-xs font-semibold shadow-sm transition flex items-center gap-2">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
-          </svg>
+        <a href="/venues.html" class="sb-btn sb-btn-primary sb-btn-sm">
           Забронировать площадку
         </a>
       </div>
     </div>
 
     <!-- Вкладки бронирований -->
-    <div class="flex items-center gap-4 border-b border-[#d1fae5] mb-6">
-      <button id="tab-upcoming" class="pb-3 text-sm font-bold text-[#16a34a] border-b-2 border-[#16a34a] transition flex items-center gap-2">
-        <span>Предстоящие бронирования</span>
-        <span id="count-upcoming" class="px-2 py-0.5 text-xs rounded-full bg-[#dcfce7] text-[#166534] font-semibold">0</span>
+    <div class="inline-flex p-1 bg-[#E5E7EB]/60 rounded-xl gap-1">
+      <button id="tab-upcoming" type="button" class="px-4 py-2 text-sm font-semibold text-[#1A1A1A] bg-white border border-[#E5E7EB] rounded-lg transition flex items-center gap-2">
+        <span>Активные</span>
+        <span id="count-upcoming" class="px-2 py-0.5 text-xs rounded-full bg-[#DCFCE7] text-[#166534] font-semibold">0</span>
       </button>
-      <button id="tab-history" class="pb-3 text-sm font-medium text-slate-500 hover:text-slate-800 transition flex items-center gap-2">
-        <span>История и архив</span>
-        <span id="count-history" class="px-2 py-0.5 text-xs rounded-full bg-slate-100 text-slate-600 font-semibold">0</span>
+      <button id="tab-history" type="button" class="px-4 py-2 text-sm font-medium text-[#6B7280] hover:text-[#1A1A1A] rounded-lg transition flex items-center gap-2">
+        <span>Прошедшие</span>
+        <span id="count-history" class="px-2 py-0.5 text-xs rounded-full bg-[#F3F4F6] text-[#6B7280] font-semibold">0</span>
       </button>
     </div>
 
     <!-- Список бронирований -->
-    <div id="bookings-loading" class="text-center py-16 text-slate-400">
-      <div class="inline-block animate-spin rounded-full h-8 w-8 border-3 border-[#16a34a] border-t-transparent mb-3"></div>
+    <div id="bookings-loading" class="text-center py-16 text-[#6B7280]">
+      <div class="inline-block animate-spin rounded-full h-8 w-8 border-2 border-[#16A34A] border-t-transparent mb-3"></div>
       <p class="text-sm">Загрузка бронирований...</p>
     </div>
 
-    <div id="bookings-container" class="space-y-4">
-      <!-- Наполняется через cabinet.js -->
-    </div>
+    <div id="bookings-container" class="space-y-4"></div>
 
-    <div id="empty-state" class="hidden text-center py-16 bg-white rounded-2xl border border-[#d1fae5] p-8">
-      <svg class="w-12 h-12 mx-auto text-slate-300 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+    <div id="empty-state" class="hidden text-center py-16 sb-card p-8">
+      <svg class="w-10 h-10 mx-auto text-[#9CA3AF] mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
       </svg>
-      <h3 class="font-bold text-slate-800 text-base">Бронирований не найдено</h3>
-      <p class="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-        В данном разделе нет бронирований. Перейдите в каталог площадок, чтобы выбрать время для занятий.
+      <h3 class="font-semibold text-[#1A1A1A] text-base">Бронирований нет</h3>
+      <p class="text-sm text-[#6B7280] mt-1 max-w-sm mx-auto">
+        В этом разделе нет записей. Перейдите в каталог, чтобы выбрать площадку и время.
       </p>
-      <a href="/venues.html" class="inline-block mt-4 px-5 py-2.5 bg-[#16a34a] hover:bg-[#15803d] text-white rounded-xl text-xs font-semibold shadow transition">
+      <a href="/venues.html" class="sb-btn sb-btn-primary mt-5">
         Выбрать площадку
       </a>
     </div>
 
   </main>
 
-  <!-- Модальное окно переноса времени бронирования -->
-  <div id="reschedule-modal" class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm hidden flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 animate-in fade-in zoom-in-95 duration-150">
-      <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-        <h3 class="font-bold text-slate-900 text-base">Изменение времени бронирования</h3>
-        <button type="button" onclick="closeRescheduleModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
+  <!-- Модальное окно переноса времени -->
+  <div id="reschedule-modal" class="fixed inset-0 z-50 sb-modal-backdrop hidden flex items-center justify-center p-4">
+    <div class="sb-modal-panel max-w-md w-full p-6">
+      <div class="flex items-center justify-between pb-4 border-b border-[#E5E7EB] mb-4">
+        <h3 class="font-semibold text-[#1A1A1A] text-base">Перенос времени бронирования</h3>
+        <button type="button" onclick="closeRescheduleModal()" class="text-[#6B7280] hover:text-[#1A1A1A] p-1 rounded-lg">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M6 18L18 6M6 6l12 12" />
           </svg>
         </button>
       </div>
 
       <form id="reschedule-form" class="space-y-4">
         <input type="hidden" id="reschedule-booking-id">
+        <input type="hidden" id="reschedule-venue-id">
+        <input type="hidden" id="reschedule-start">
+        <input type="hidden" id="reschedule-end">
 
         <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">Новая дата проведения</label>
-          <input type="date" id="reschedule-date" required class="w-full px-3 py-2 bg-[#f0fdf4] border border-[#d1fae5] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#16a34a]">
+          <label class="block text-xs font-medium text-[#1A1A1A] mb-1.5">Новая дата проведения</label>
+          <input type="date" id="reschedule-date" required class="sb-input">
         </div>
 
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Время начала</label>
-            <input type="time" id="reschedule-start" required class="w-full px-3 py-2 bg-[#f0fdf4] border border-[#d1fae5] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#16a34a]">
+        <div>
+          <label class="block text-xs font-medium text-[#1A1A1A] mb-1.5">Свободный часовой интервал (08:00–22:00)</label>
+          <div id="reschedule-slots-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-56 overflow-y-auto p-0.5">
+            <div class="col-span-full text-center py-4 text-xs text-[#6B7280]">Загрузка слотов...</div>
           </div>
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Время окончания</label>
-            <input type="time" id="reschedule-end" required class="w-full px-3 py-2 bg-[#f0fdf4] border border-[#d1fae5] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#16a34a]">
-          </div>
+          <p id="reschedule-selected-label" class="text-xs font-semibold text-[#166534] mt-2"></p>
         </div>
 
-        <p class="text-[11px] text-[#92400e] bg-[#fef3c7] p-2.5 rounded-xl border border-amber-200">
-          При сохранении система автоматически проверит отсутствие конфликтов времени с другими бронями и ремонтными работами.
+        <p class="text-xs text-[#B45309] bg-[#FEF3C7] p-3 rounded-xl">
+          При сохранении система проверит отсутствие пересечений с другими бронями и ремонтными работами.
         </p>
 
-        <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-          <button type="button" onclick="closeRescheduleModal()" class="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition">
+        <div class="flex items-center justify-end gap-3 pt-4 border-t border-[#E5E7EB]">
+          <button type="button" onclick="closeRescheduleModal()" class="sb-btn sb-btn-secondary">
             Отмена
           </button>
-          <button type="submit" id="reschedule-submit-btn" class="px-5 py-2 bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-semibold rounded-xl shadow transition">
-            Сохранить новое время
+          <button type="submit" id="reschedule-submit-btn" class="sb-btn sb-btn-primary">
+            Сохранить
           </button>
         </div>
       </form>
@@ -173,56 +198,56 @@
   </div>
 
   <!-- Модальное окно редактирования профиля -->
-  <div id="profile-modal" class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm hidden flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full p-6 animate-in fade-in zoom-in-95 duration-150">
-      <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-        <h3 class="font-bold text-slate-900 text-base">Редактирование профиля</h3>
-        <button type="button" onclick="closeProfileModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
+  <div id="profile-modal" class="fixed inset-0 z-50 sb-modal-backdrop hidden flex items-center justify-center p-4">
+    <div class="sb-modal-panel max-w-lg w-full p-6 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between pb-4 border-b border-[#E5E7EB] mb-4">
+        <h3 class="font-semibold text-[#1A1A1A] text-base">Редактирование профиля</h3>
+        <button type="button" onclick="closeProfileModal()" class="text-[#6B7280] hover:text-[#1A1A1A] p-1 rounded-lg">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M6 18L18 6M6 6l12 12" />
           </svg>
         </button>
       </div>
 
       <form id="profile-form" class="space-y-4">
         <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">Электронная почта (логин, только для чтения)</label>
-          <input type="email" id="profile-email" readonly disabled class="w-full px-3 py-2 bg-slate-100 text-slate-500 border border-slate-200 rounded-xl text-sm cursor-not-allowed">
+          <label class="block text-xs font-medium text-[#1A1A1A] mb-1.5">Электронная почта (логин)</label>
+          <input type="email" id="profile-email" readonly disabled class="sb-input">
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Фамилия <span class="text-rose-500">*</span></label>
-            <input type="text" id="profile-lastname" required class="w-full px-3 py-2 bg-[#f0fdf4] border border-[#d1fae5] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#16a34a]">
+            <label class="block text-xs font-medium text-[#1A1A1A] mb-1.5">Фамилия <span class="text-[#B91C1C]">*</span></label>
+            <input type="text" id="profile-lastname" required class="sb-input">
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Имя <span class="text-rose-500">*</span></label>
-            <input type="text" id="profile-firstname" required class="w-full px-3 py-2 bg-[#f0fdf4] border border-[#d1fae5] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#16a34a]">
+            <label class="block text-xs font-medium text-[#1A1A1A] mb-1.5">Имя <span class="text-[#B91C1C]">*</span></label>
+            <input type="text" id="profile-firstname" required class="sb-input">
           </div>
         </div>
 
         <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">Отчество (при наличии)</label>
-          <input type="text" id="profile-patronymic" placeholder="Не указано" class="w-full px-3 py-2 bg-[#f0fdf4] border border-[#d1fae5] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#16a34a]">
+          <label class="block text-xs font-medium text-[#1A1A1A] mb-1.5">Отчество (при наличии)</label>
+          <input type="text" id="profile-patronymic" placeholder="Не указано" class="sb-input">
         </div>
 
         <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">Контактный телефон</label>
-          <input type="tel" id="profile-phone" placeholder="+7 (913) 000-00-00" class="w-full px-3 py-2 bg-[#f0fdf4] border border-[#d1fae5] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#16a34a]">
+          <label class="block text-xs font-medium text-[#1A1A1A] mb-1.5">Контактный телефон</label>
+          <input type="tel" id="profile-phone" placeholder="+7 (913) 000-00-00" class="sb-input">
         </div>
 
         <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">Образовательное учреждение</label>
-          <select id="profile-organization" class="w-full px-3 py-2 bg-[#f0fdf4] border border-[#d1fae5] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#16a34a]">
+          <label class="block text-xs font-medium text-[#1A1A1A] mb-1.5">Образовательное учреждение</label>
+          <select id="profile-organization" class="sb-select">
             <option value="">Без привязки к ОУ (частный тренер)</option>
           </select>
         </div>
 
-        <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-          <button type="button" onclick="closeProfileModal()" class="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition">
+        <div class="flex items-center justify-end gap-3 pt-4 border-t border-[#E5E7EB]">
+          <button type="button" onclick="closeProfileModal()" class="sb-btn sb-btn-secondary">
             Отмена
           </button>
-          <button type="submit" id="profile-submit-btn" class="px-5 py-2 bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-semibold rounded-xl shadow transition">
+          <button type="submit" id="profile-submit-btn" class="sb-btn sb-btn-primary">
             Сохранить
           </button>
         </div>
@@ -231,40 +256,40 @@
   </div>
 
   <!-- Модальное окно смены пароля -->
-  <div id="password-modal" class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm hidden flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 animate-in fade-in zoom-in-95 duration-150">
-      <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-        <h3 class="font-bold text-slate-900 text-base">Смена пароля</h3>
-        <button type="button" onclick="closePasswordModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
+  <div id="password-modal" class="fixed inset-0 z-50 sb-modal-backdrop hidden flex items-center justify-center p-4">
+    <div class="sb-modal-panel max-w-md w-full p-6">
+      <div class="flex items-center justify-between pb-4 border-b border-[#E5E7EB] mb-4">
+        <h3 class="font-semibold text-[#1A1A1A] text-base">Смена пароля</h3>
+        <button type="button" onclick="closePasswordModal()" class="text-[#6B7280] hover:text-[#1A1A1A] p-1 rounded-lg">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M6 18L18 6M6 6l12 12" />
           </svg>
         </button>
       </div>
 
       <form id="password-form" class="space-y-4">
         <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">Текущий пароль <span class="text-rose-500">*</span></label>
-          <input type="password" id="pass-current" required placeholder="••••••••" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#16a34a]">
+          <label class="block text-xs font-medium text-[#1A1A1A] mb-1.5">Текущий пароль <span class="text-[#B91C1C]">*</span></label>
+          <input type="password" id="pass-current" required placeholder="••••••••" class="sb-input">
         </div>
 
         <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">Новый пароль (от 6 символов) <span class="text-rose-500">*</span></label>
-          <input type="password" id="pass-new" required minlength="6" placeholder="••••••••" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#16a34a]">
+          <label class="block text-xs font-medium text-[#1A1A1A] mb-1.5">Новый пароль (от 6 символов) <span class="text-[#B91C1C]">*</span></label>
+          <input type="password" id="pass-new" required minlength="6" placeholder="••••••••" class="sb-input">
         </div>
 
         <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">Повторите новый пароль <span class="text-rose-500">*</span></label>
-          <input type="password" id="pass-confirm" required minlength="6" placeholder="••••••••" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#16a34a]">
+          <label class="block text-xs font-medium text-[#1A1A1A] mb-1.5">Повторите новый пароль <span class="text-[#B91C1C]">*</span></label>
+          <input type="password" id="pass-confirm" required minlength="6" placeholder="••••••••" class="sb-input">
         </div>
 
-        <div id="password-error-msg" class="hidden text-xs text-rose-600 bg-rose-50 p-2.5 rounded-xl border border-rose-200"></div>
+        <div id="password-error-msg" class="hidden text-xs text-[#B91C1C]"></div>
 
-        <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-          <button type="button" onclick="closePasswordModal()" class="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition">
+        <div class="flex items-center justify-end gap-3 pt-4 border-t border-[#E5E7EB]">
+          <button type="button" onclick="closePasswordModal()" class="sb-btn sb-btn-secondary">
             Отмена
           </button>
-          <button type="submit" id="password-submit-btn" class="px-5 py-2 bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-semibold rounded-xl shadow transition">
+          <button type="submit" id="password-submit-btn" class="sb-btn sb-btn-primary">
             Сохранить
           </button>
         </div>
@@ -272,7 +297,6 @@
     </div>
   </div>
 
-  <!-- Скрипты -->
   <script src="/js/api.js"></script>
   <script src="/js/cabinet.js"></script>
 </body>

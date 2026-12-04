@@ -1,34 +1,17 @@
 /**
  * Контроллер административной панели.
- * Управление площадками, пользователями, всеми бронированиями и сервисными блокировками.
+ * Управление площадками, пользователями, всеми бронированиями, сервисными блокировками,
+ * привязкой управляющих (venue_managers), обратной связью и журналом аудита.
  */
-const { z } = require('zod');
 const db = require('../config/db');
 const { AppError } = require('../middleware/errorHandler');
 
-let auditTableEnsured = false;
-async function ensureAuditTable() {
-  if (auditTableEnsured) return;
-  await db.query(`
-    CREATE TABLE IF NOT EXISTS audit_logs (
-      id SERIAL PRIMARY KEY,
-      actor_user_id INT REFERENCES users(id) ON DELETE SET NULL,
-      actor_email VARCHAR(255),
-      action VARCHAR(100) NOT NULL,
-      entity_type VARCHAR(50) NOT NULL,
-      entity_id INT,
-      details TEXT,
-      ip_address VARCHAR(64),
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `);
-  auditTableEnsured = true;
-}
-
 async function logAdminAction(req, action, entityType, entityId, details) {
   try {
-    await ensureAuditTable();
-    const ip = (req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').toString().split(',')[0].trim();
+    const ip = (req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '')
+      .toString()
+      .split(',')[0]
+      .trim();
     await db.query(
       `INSERT INTO audit_logs (actor_user_id, actor_email, action, entity_type, entity_id, details, ip_address)
        VALUES ($1, $2, $3, $4, $5, $6, $7)`,
@@ -39,9 +22,31 @@ async function logAdminAction(req, action, entityType, entityId, details) {
   }
 }
 
+async function assertVenueAccess(req, venueId) {
+  if (req.user.role_name === 'admin') return;
+  if (req.user.role_name === 'venue_manager') {
+    const check = await db.query(
+      'SELECT 1 FROM venue_managers WHERE user_id = $1 AND venue_id = $2',
+      [req.user.id, venueId]
+    );
+    if (check.rowCount === 0) {
+      throw new AppError('Доступ запрещён: данная площадка не закреплена за вами', 403);
+    }
+    return;
+  }
+  throw new AppError('Доступ запрещён', 403);
+}
+
 // 1. Управление площадками (CRUD)
 async function getAdminVenues(req, res, next) {
   try {
+    const params = [];
+    let whereClause = '';
+    if (req.user.role_name === 'venue_manager') {
+      params.push(req.user.id);
+      whereClause = 'WHERE v.id IN (SELECT venue_id FROM venue_managers WHERE user_id = $1)';
+    }
+
     const result = await db.query(`
       SELECT v.*, d.name AS district, d.bank, st.name AS sport_type_name,
              (SELECT COUNT(*) FROM bookings b WHERE b.venue_id = v.id)::int AS total_bookings,
@@ -49,8 +54,9 @@ async function getAdminVenues(req, res, next) {
       FROM venues v
       JOIN sport_types st ON v.sport_type_id = st.id
       LEFT JOIN districts d ON v.district_id = d.id
+      ${whereClause}
       ORDER BY v.id ASC
-    `);
+    `, params);
 
     res.json({
       success: true,
@@ -61,87 +67,10 @@ async function getAdminVenues(req, res, next) {
   }
 }
 
-async function updateUser(req, res, next) {
-  try {
-    const userId = parseInt(req.params.id, 10);
-    if (isNaN(userId)) throw new AppError('Некорректный ID пользователя', 400);
-
-    const { last_name, first_name, patronymic, email, phone, role_id, organization_id } = req.body;
-
-    const existing = await db.query('SELECT id, email FROM users WHERE id = $1', [userId]);
-    if (existing.rowCount === 0) {
-      throw new AppError('Пользователь не найден', 404);
-    }
-
-    if (email !== undefined) {
-      const normalizedEmail = String(email).trim().toLowerCase();
-      if (!normalizedEmail || !normalizedEmail.includes('@')) {
-        throw new AppError('Укажите корректный email', 400);
-      }
-      const dup = await db.query('SELECT id FROM users WHERE LOWER(email) = $1 AND id <> $2', [normalizedEmail, userId]);
-      if (dup.rowCount > 0) {
-        throw new AppError('Пользователь с таким email уже существует', 409);
-      }
-    }
-
-    if (role_id !== undefined) {
-      const rCheck = await db.query('SELECT id FROM roles WHERE id = $1', [role_id]);
-      if (rCheck.rowCount === 0) throw new AppError('Указанная роль не найдена', 400);
-    }
-
-    if (organization_id !== undefined && organization_id !== null && organization_id !== '') {
-      const oCheck = await db.query('SELECT id FROM organizations WHERE id = $1', [organization_id]);
-      if (oCheck.rowCount === 0) throw new AppError('Указанная организация не найдена', 400);
-    }
-
-    const updates = [];
-    const values = [];
-
-    if (last_name !== undefined) { values.push(String(last_name).trim()); updates.push(`last_name = $${values.length}`); }
-    if (first_name !== undefined) { values.push(String(first_name).trim()); updates.push(`first_name = $${values.length}`); }
-    if (patronymic !== undefined) { values.push(patronymic ? String(patronymic).trim() : null); updates.push(`patronymic = $${values.length}`); }
-    if (email !== undefined) { values.push(String(email).trim().toLowerCase()); updates.push(`email = $${values.length}`); }
-    if (phone !== undefined) { values.push(phone ? String(phone).trim() : null); updates.push(`phone = $${values.length}`); }
-    if (role_id !== undefined) { values.push(parseInt(role_id, 10)); updates.push(`role_id = $${values.length}`); }
-    if (organization_id !== undefined) {
-      const parsedOrg = organization_id === null || organization_id === '' ? null : parseInt(organization_id, 10);
-      values.push(parsedOrg);
-      updates.push(`organization_id = $${values.length}`);
-    }
-
-    if (updates.length > 0) {
-      values.push(userId);
-      await db.query(`UPDATE users SET ${updates.join(', ')} WHERE id = $${values.length}`, values);
-    }
-
-    const updated = await db.query(`
-      SELECT u.id, u.email, u.last_name, u.first_name, u.patronymic,
-             CONCAT_WS(' ', u.last_name, u.first_name, u.patronymic) AS full_name,
-             u.phone, u.role_id, r.name AS role_name,
-             u.organization_id, o.name AS organization_name, u.created_at,
-             (SELECT COUNT(*) FROM bookings b WHERE b.user_id = u.id)::int AS bookings_count
-      FROM users u
-      JOIN roles r ON u.role_id = r.id
-      LEFT JOIN organizations o ON u.organization_id = o.id
-      WHERE u.id = $1
-    `, [userId]);
-
-    await logAdminAction(req, 'update_user', 'user', userId, `Обновлены данные пользователя ${updated.rows[0].email} (роль: ${updated.rows[0].role_name})`);
-
-    res.json({
-      success: true,
-      message: 'Данные пользователя обновлены',
-      data: updated.rows[0],
-    });
-  } catch (err) {
-    next(err);
-  }
-}
-
 async function createVenue(req, res, next) {
   try {
     const {
-      name, address, bank, district, district_id, latitude, longitude, sport_type_id,
+      name, address, district, district_id, latitude, longitude, sport_type_id,
       dimensions, surface_type, has_lighting, has_fence,
       description, is_active, photos, equipment
     } = req.body;
@@ -154,7 +83,6 @@ async function createVenue(req, res, next) {
     try {
       await client.query('BEGIN');
 
-      // Определение district_id
       let resolvedDistrictId = district_id ? parseInt(district_id, 10) : null;
       if (!resolvedDistrictId && district) {
         const dRes = await client.query('SELECT id FROM districts WHERE name = $1 OR id::text = $1', [district]);
@@ -179,10 +107,9 @@ async function createVenue(req, res, next) {
 
       const venue = venueRes.rows[0];
 
-      // Добавление фото (справочник licenses)
       if (Array.isArray(photos) && photos.length > 0) {
         for (let i = 0; i < photos.length; i++) {
-          const photoUrl = typeof photos[i] === 'string' ? photos[i] : photos[i].photo_url;
+          const photoUrl = typeof photos[i] === 'string' ? photos[i].trim() : photos[i]?.photo_url?.trim();
           if (photoUrl) {
             await client.query(
               `INSERT INTO venue_photos (venue_id, photo_url, sort_order) VALUES ($1, $2, $3)`,
@@ -192,10 +119,9 @@ async function createVenue(req, res, next) {
         }
       }
 
-      // Добавление инвентаря
       if (Array.isArray(equipment) && equipment.length > 0) {
         for (const item of equipment) {
-          if (item.name) {
+          if (item && item.name) {
             await client.query(
               `INSERT INTO venue_equipment (venue_id, name, quantity, condition) VALUES ($1, $2, $3, $4)`,
               [venue.id, item.name, item.quantity || 1, item.condition || 'Хорошее']
@@ -206,7 +132,6 @@ async function createVenue(req, res, next) {
 
       await client.query('COMMIT');
 
-      // Добираем district и bank
       const dInfo = await db.query('SELECT name AS district, bank FROM districts WHERE id = $1', [resolvedDistrictId]);
       venue.district = dInfo.rows[0]?.district || '';
       venue.bank = dInfo.rows[0]?.bank || '';
@@ -234,56 +159,95 @@ async function updateVenue(req, res, next) {
     const venueId = parseInt(req.params.id, 10);
     if (isNaN(venueId)) throw new AppError('Некорректный ID площадки', 400);
 
+    await assertVenueAccess(req, venueId);
+
     const {
-      name, address, bank, district, district_id, latitude, longitude, sport_type_id,
+      name, address, district, district_id, latitude, longitude, sport_type_id,
       dimensions, surface_type, has_lighting, has_fence,
-      description, is_active
+      description, is_active, photos, equipment
     } = req.body;
 
-    // Определение district_id
-    let resolvedDistrictId = district_id ? parseInt(district_id, 10) : null;
-    if (!resolvedDistrictId && district) {
-      const dRes = await db.query('SELECT id FROM districts WHERE name = $1 OR id::text = $1', [district]);
-      if (dRes.rowCount > 0) resolvedDistrictId = dRes.rows[0].id;
+    const client = await db.pool.connect();
+    try {
+      await client.query('BEGIN');
+
+      let resolvedDistrictId = district_id ? parseInt(district_id, 10) : null;
+      if (!resolvedDistrictId && district) {
+        const dRes = await client.query('SELECT id FROM districts WHERE name = $1 OR id::text = $1', [district]);
+        if (dRes.rowCount > 0) resolvedDistrictId = dRes.rows[0].id;
+      }
+
+      const result = await client.query(
+        `UPDATE venues
+         SET name = COALESCE($1, name),
+             address = COALESCE($2, address),
+             district_id = COALESCE($3, district_id),
+             latitude = COALESCE($4, latitude),
+             longitude = COALESCE($5, longitude),
+             sport_type_id = COALESCE($6, sport_type_id),
+             dimensions = COALESCE($7, dimensions),
+             surface_type = COALESCE($8, surface_type),
+             has_lighting = COALESCE($9, has_lighting),
+             has_fence = COALESCE($10, has_fence),
+             description = COALESCE($11, description),
+             is_active = COALESCE($12, is_active)
+         WHERE id = $13
+         RETURNING *`,
+        [name, address, resolvedDistrictId, latitude, longitude, sport_type_id, dimensions, surface_type, has_lighting, has_fence, description, is_active, venueId]
+      );
+
+      if (result.rowCount === 0) {
+        throw new AppError('Площадка не найдена', 404);
+      }
+
+      if (Array.isArray(photos)) {
+        await client.query('DELETE FROM venue_photos WHERE venue_id = $1', [venueId]);
+        for (let i = 0; i < photos.length; i++) {
+          const p = photos[i];
+          const photoUrl = typeof p === 'string' ? p.trim() : p?.photo_url?.trim();
+          if (photoUrl) {
+            await client.query(
+              `INSERT INTO venue_photos (venue_id, photo_url, sort_order) VALUES ($1, $2, $3)`,
+              [venueId, photoUrl, i + 1]
+            );
+          }
+        }
+      }
+
+      if (Array.isArray(equipment)) {
+        await client.query('DELETE FROM venue_equipment WHERE venue_id = $1', [venueId]);
+        for (const item of equipment) {
+          if (item && item.name && String(item.name).trim()) {
+            await client.query(
+              `INSERT INTO venue_equipment (venue_id, name, quantity, condition) VALUES ($1, $2, $3, $4)`,
+              [venueId, String(item.name).trim(), parseInt(item.quantity, 10) || 1, item.condition || 'Хорошее']
+            );
+          }
+        }
+      }
+
+      await client.query('COMMIT');
+
+      const venue = result.rows[0];
+      if (venue.district_id) {
+        const dInfo = await db.query('SELECT name AS district, bank FROM districts WHERE id = $1', [venue.district_id]);
+        venue.district = dInfo.rows[0]?.district || '';
+        venue.bank = dInfo.rows[0]?.bank || '';
+      }
+
+      await logAdminAction(req, 'update_venue', 'venue', venue.id, `Обновлена площадка «${venue.name}» (is_active=${venue.is_active})`);
+
+      res.json({
+        success: true,
+        message: 'Информация о площадке обновлена',
+        data: venue,
+      });
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
     }
-
-    const result = await db.query(
-      `UPDATE venues
-       SET name = COALESCE($1, name),
-           address = COALESCE($2, address),
-           district_id = COALESCE($3, district_id),
-           latitude = COALESCE($4, latitude),
-           longitude = COALESCE($5, longitude),
-           sport_type_id = COALESCE($6, sport_type_id),
-           dimensions = COALESCE($7, dimensions),
-           surface_type = COALESCE($8, surface_type),
-           has_lighting = COALESCE($9, has_lighting),
-           has_fence = COALESCE($10, has_fence),
-           description = COALESCE($11, description),
-           is_active = COALESCE($12, is_active)
-       WHERE id = $13
-       RETURNING *`,
-      [name, address, resolvedDistrictId, latitude, longitude, sport_type_id, dimensions, surface_type, has_lighting, has_fence, description, is_active, venueId]
-    );
-
-    if (result.rowCount === 0) {
-      throw new AppError('Площадка не найдена', 404);
-    }
-
-    const venue = result.rows[0];
-    if (venue.district_id) {
-      const dInfo = await db.query('SELECT name AS district, bank FROM districts WHERE id = $1', [venue.district_id]);
-      venue.district = dInfo.rows[0]?.district || '';
-      venue.bank = dInfo.rows[0]?.bank || '';
-    }
-
-    await logAdminAction(req, 'update_venue', 'venue', venue.id, `Обновлена площадка «${venue.name}» (is_active=${venue.is_active})`);
-
-    res.json({
-      success: true,
-      message: 'Информация о площадке обновлена',
-      data: venue,
-    });
   } catch (err) {
     next(err);
   }
@@ -294,7 +258,8 @@ async function deleteVenue(req, res, next) {
     const venueId = parseInt(req.params.id, 10);
     if (isNaN(venueId)) throw new AppError('Некорректный ID площадки', 400);
 
-    // Мягкое удаление (деактивация)
+    await assertVenueAccess(req, venueId);
+
     const result = await db.query(
       `UPDATE venues SET is_active = FALSE WHERE id = $1 RETURNING *`,
       [venueId]
@@ -316,7 +281,7 @@ async function deleteVenue(req, res, next) {
   }
 }
 
-// 2. Управление пользователями
+// 2. Управление пользователями и привязкой управляющих
 async function getUsers(req, res, next) {
   try {
     const result = await db.query(`
@@ -324,7 +289,11 @@ async function getUsers(req, res, next) {
              CONCAT_WS(' ', u.last_name, u.first_name, u.patronymic) AS full_name,
              u.phone, u.role_id, r.name AS role_name,
              u.organization_id, o.name AS organization_name, u.created_at,
-             (SELECT COUNT(*) FROM bookings b WHERE b.user_id = u.id)::int AS bookings_count
+             (SELECT COUNT(*) FROM bookings b WHERE b.user_id = u.id)::int AS bookings_count,
+             COALESCE(
+               (SELECT array_agg(vm.venue_id ORDER BY vm.venue_id) FROM venue_managers vm WHERE vm.user_id = u.id),
+               '{}'
+             ) AS managed_venue_ids
       FROM users u
       JOIN roles r ON u.role_id = r.id
       LEFT JOIN organizations o ON u.organization_id = o.id
@@ -398,7 +367,11 @@ async function updateUser(req, res, next) {
              CONCAT_WS(' ', u.last_name, u.first_name, u.patronymic) AS full_name,
              u.phone, u.role_id, r.name AS role_name,
              u.organization_id, o.name AS organization_name, u.created_at,
-             (SELECT COUNT(*) FROM bookings b WHERE b.user_id = u.id)::int AS bookings_count
+             (SELECT COUNT(*) FROM bookings b WHERE b.user_id = u.id)::int AS bookings_count,
+             COALESCE(
+               (SELECT array_agg(vm.venue_id ORDER BY vm.venue_id) FROM venue_managers vm WHERE vm.user_id = u.id),
+               '{}'
+             ) AS managed_venue_ids
       FROM users u
       JOIN roles r ON u.role_id = r.id
       LEFT JOIN organizations o ON u.organization_id = o.id
@@ -411,6 +384,62 @@ async function updateUser(req, res, next) {
       success: true,
       message: 'Данные пользователя обновлены',
       data: updated.rows[0],
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function updateUserVenues(req, res, next) {
+  try {
+    const userId = parseInt(req.params.id, 10);
+    if (isNaN(userId)) throw new AppError('Некорректный ID пользователя', 400);
+
+    const { venue_ids } = req.body;
+    if (!Array.isArray(venue_ids)) {
+      throw new AppError('Необходимо передать массив идентификаторов площадок (venue_ids)', 400);
+    }
+
+    const userRes = await db.query(
+      `SELECT u.id, u.email, r.name AS role_name FROM users u JOIN roles r ON u.role_id = r.id WHERE u.id = $1`,
+      [userId]
+    );
+    if (userRes.rowCount === 0) {
+      throw new AppError('Пользователь не найден', 404);
+    }
+
+    const cleanIds = [...new Set(venue_ids.map(v => parseInt(v, 10)).filter(v => !isNaN(v) && v > 0))];
+
+    const client = await db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('DELETE FROM venue_managers WHERE user_id = $1', [userId]);
+      for (const vid of cleanIds) {
+        await client.query(
+          'INSERT INTO venue_managers (user_id, venue_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+          [userId, vid]
+        );
+      }
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+
+    await logAdminAction(
+      req,
+      'assign_venue_manager',
+      'user',
+      userId,
+      `Пользователю ${userRes.rows[0].email} назначены площадки: [${cleanIds.join(', ')}]`
+    );
+
+    res.json({
+      success: true,
+      message: 'Назначение площадок сохранено',
+      data: { user_id: userId, managed_venue_ids: cleanIds },
     });
   } catch (err) {
     next(err);
@@ -439,6 +468,11 @@ async function getAllBookings(req, res, next) {
       WHERE 1=1
     `;
     const params = [];
+
+    if (req.user.role_name === 'venue_manager') {
+      params.push(req.user.id);
+      queryText += ` AND b.venue_id IN (SELECT venue_id FROM venue_managers WHERE user_id = $${params.length})`;
+    }
 
     if (status) {
       params.push(status);
@@ -473,14 +507,17 @@ async function updateBookingStatus(req, res, next) {
       throw new AppError('Некорректный статус бронирования (допустимо: pending, confirmed, cancelled)', 400);
     }
 
+    const existing = await db.query('SELECT venue_id FROM bookings WHERE id = $1', [bookingId]);
+    if (existing.rowCount === 0) {
+      throw new AppError('Бронирование не найдено', 404);
+    }
+
+    await assertVenueAccess(req, existing.rows[0].venue_id);
+
     const result = await db.query(
       `UPDATE bookings SET status = $1 WHERE id = $2 RETURNING *`,
       [status, bookingId]
     );
-
-    if (result.rowCount === 0) {
-      throw new AppError('Бронирование не найдено', 404);
-    }
 
     await logAdminAction(req, 'update_booking_status', 'booking', bookingId, `Статус бронирования #${bookingId} изменён на "${status}"`);
 
@@ -497,93 +534,24 @@ async function updateBookingStatus(req, res, next) {
 // 4. Управление блокировками площадок (ремонт / мероприятия)
 async function getAllBlocks(req, res, next) {
   try {
+    const params = [];
+    let whereClause = '';
+    if (req.user.role_name === 'venue_manager') {
+      params.push(req.user.id);
+      whereClause = 'WHERE vb.venue_id IN (SELECT venue_id FROM venue_managers WHERE user_id = $1)';
+    }
+
     const result = await db.query(`
       SELECT vb.*, v.name AS venue_name, v.address AS venue_address
       FROM venue_blocks vb
       JOIN venues v ON vb.venue_id = v.id
+      ${whereClause}
       ORDER BY vb.start_at DESC
-    `);
+    `, params);
 
     res.json({
       success: true,
       data: result.rows,
-    });
-  } catch (err) {
-    next(err);
-  }
-}
-
-async function updateUser(req, res, next) {
-  try {
-    const userId = parseInt(req.params.id, 10);
-    if (isNaN(userId)) throw new AppError('Некорректный ID пользователя', 400);
-
-    const { last_name, first_name, patronymic, email, phone, role_id, organization_id } = req.body;
-
-    const existing = await db.query('SELECT id, email FROM users WHERE id = $1', [userId]);
-    if (existing.rowCount === 0) {
-      throw new AppError('Пользователь не найден', 404);
-    }
-
-    if (email !== undefined) {
-      const normalizedEmail = String(email).trim().toLowerCase();
-      if (!normalizedEmail || !normalizedEmail.includes('@')) {
-        throw new AppError('Укажите корректный email', 400);
-      }
-      const dup = await db.query('SELECT id FROM users WHERE LOWER(email) = $1 AND id <> $2', [normalizedEmail, userId]);
-      if (dup.rowCount > 0) {
-        throw new AppError('Пользователь с таким email уже существует', 409);
-      }
-    }
-
-    if (role_id !== undefined) {
-      const rCheck = await db.query('SELECT id FROM roles WHERE id = $1', [role_id]);
-      if (rCheck.rowCount === 0) throw new AppError('Указанная роль не найдена', 400);
-    }
-
-    if (organization_id !== undefined && organization_id !== null && organization_id !== '') {
-      const oCheck = await db.query('SELECT id FROM organizations WHERE id = $1', [organization_id]);
-      if (oCheck.rowCount === 0) throw new AppError('Указанная организация не найдена', 400);
-    }
-
-    const updates = [];
-    const values = [];
-
-    if (last_name !== undefined) { values.push(String(last_name).trim()); updates.push(`last_name = $${values.length}`); }
-    if (first_name !== undefined) { values.push(String(first_name).trim()); updates.push(`first_name = $${values.length}`); }
-    if (patronymic !== undefined) { values.push(patronymic ? String(patronymic).trim() : null); updates.push(`patronymic = $${values.length}`); }
-    if (email !== undefined) { values.push(String(email).trim().toLowerCase()); updates.push(`email = $${values.length}`); }
-    if (phone !== undefined) { values.push(phone ? String(phone).trim() : null); updates.push(`phone = $${values.length}`); }
-    if (role_id !== undefined) { values.push(parseInt(role_id, 10)); updates.push(`role_id = $${values.length}`); }
-    if (organization_id !== undefined) {
-      const parsedOrg = organization_id === null || organization_id === '' ? null : parseInt(organization_id, 10);
-      values.push(parsedOrg);
-      updates.push(`organization_id = $${values.length}`);
-    }
-
-    if (updates.length > 0) {
-      values.push(userId);
-      await db.query(`UPDATE users SET ${updates.join(', ')} WHERE id = $${values.length}`, values);
-    }
-
-    const updated = await db.query(`
-      SELECT u.id, u.email, u.last_name, u.first_name, u.patronymic,
-             CONCAT_WS(' ', u.last_name, u.first_name, u.patronymic) AS full_name,
-             u.phone, u.role_id, r.name AS role_name,
-             u.organization_id, o.name AS organization_name, u.created_at,
-             (SELECT COUNT(*) FROM bookings b WHERE b.user_id = u.id)::int AS bookings_count
-      FROM users u
-      JOIN roles r ON u.role_id = r.id
-      LEFT JOIN organizations o ON u.organization_id = o.id
-      WHERE u.id = $1
-    `, [userId]);
-
-    await logAdminAction(req, 'update_user', 'user', userId, `Обновлены данные пользователя ${updated.rows[0].email} (роль: ${updated.rows[0].role_name})`);
-
-    res.json({
-      success: true,
-      message: 'Данные пользователя обновлены',
-      data: updated.rows[0],
     });
   } catch (err) {
     next(err);
@@ -598,6 +566,8 @@ async function createBlock(req, res, next) {
       throw new AppError('Заполните обязательные поля: площадка, время начала и окончания, причина блокировки', 400);
     }
 
+    await assertVenueAccess(req, parseInt(venue_id, 10));
+
     const startDate = new Date(start_at);
     const endDate = new Date(end_at);
 
@@ -605,7 +575,6 @@ async function createBlock(req, res, next) {
       throw new AppError('Время окончания блокировки должно быть строго позже времени начала', 400);
     }
 
-    // Вставка блокировки. При наличии активных броней триггер trg_block_booking_conflict сгенерирует 23P01
     const result = await db.query(
       `INSERT INTO venue_blocks (venue_id, start_at, end_at, reason, note)
        VALUES ($1, $2, $3, $4, $5)
@@ -625,15 +594,63 @@ async function createBlock(req, res, next) {
   }
 }
 
+async function updateBlock(req, res, next) {
+  try {
+    const blockId = parseInt(req.params.id, 10);
+    if (isNaN(blockId)) throw new AppError('Некорректный ID блокировки', 400);
+
+    const existing = await db.query('SELECT * FROM venue_blocks WHERE id = $1', [blockId]);
+    if (existing.rowCount === 0) {
+      throw new AppError('Блокировка не найдена', 404);
+    }
+
+    const current = existing.rows[0];
+    await assertVenueAccess(req, current.venue_id);
+
+    const { start_at, end_at, reason, note } = req.body;
+    const startDate = start_at ? new Date(start_at) : new Date(current.start_at);
+    const endDate = end_at ? new Date(end_at) : new Date(current.end_at);
+
+    if (isNaN(startDate.getTime()) || isNaN(endDate.getTime()) || endDate <= startDate) {
+      throw new AppError('Время окончания блокировки должно быть строго позже времени начала', 400);
+    }
+
+    const result = await db.query(
+      `UPDATE venue_blocks
+       SET start_at = $1,
+           end_at = $2,
+           reason = COALESCE($3, reason),
+           note = COALESCE($4, note)
+       WHERE id = $5
+       RETURNING *`,
+      [startDate.toISOString(), endDate.toISOString(), reason, note, blockId]
+    );
+
+    await logAdminAction(req, 'update_block', 'venue_block', blockId, `Обновлена блокировка #${blockId} (площадка #${current.venue_id})`);
+
+    res.json({
+      success: true,
+      message: 'Блокировка обновлена',
+      data: result.rows[0],
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function deleteBlock(req, res, next) {
   try {
     const blockId = parseInt(req.params.id, 10);
     if (isNaN(blockId)) throw new AppError('Некорректный ID блокировки', 400);
 
-    const result = await db.query(`DELETE FROM venue_blocks WHERE id = $1 RETURNING *`, [blockId]);
-    if (result.rowCount === 0) {
+    const existing = await db.query('SELECT venue_id FROM venue_blocks WHERE id = $1', [blockId]);
+    if (existing.rowCount === 0) {
       throw new AppError('Блокировка не найдена', 404);
     }
+
+    await assertVenueAccess(req, existing.rows[0].venue_id);
+
+    const result = await db.query(`DELETE FROM venue_blocks WHERE id = $1 RETURNING *`, [blockId]);
 
     await logAdminAction(req, 'delete_block', 'venue_block', blockId, `Снята блокировка #${blockId} (площадка #${result.rows[0].venue_id})`);
 
@@ -650,7 +667,6 @@ async function deleteBlock(req, res, next) {
 // 5. Журнал действий (логи для главного администратора)
 async function getAuditLogs(req, res, next) {
   try {
-    await ensureAuditTable();
     const { action, limit } = req.query;
     const parsedLimit = Math.min(Math.max(parseInt(limit, 10) || 200, 1), 500);
 
@@ -684,6 +700,22 @@ async function getAuditLogs(req, res, next) {
   }
 }
 
+// 6. Обращения пользователей (обратная связь)
+async function getFeedback(req, res, next) {
+  try {
+    const result = await db.query(
+      `SELECT id, name, email, message, created_at FROM feedback ORDER BY created_at DESC, id DESC LIMIT 200`
+    );
+    res.json({
+      success: true,
+      count: result.rowCount,
+      data: result.rows,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   getAdminVenues,
   createVenue,
@@ -691,10 +723,13 @@ module.exports = {
   deleteVenue,
   getUsers,
   updateUser,
+  updateUserVenues,
   getAllBookings,
   updateBookingStatus,
   getAllBlocks,
   createBlock,
+  updateBlock,
   deleteBlock,
   getAuditLogs,
+  getFeedback,
 };

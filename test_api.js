@@ -145,10 +145,24 @@ async function runTests() {
       throw new Error('Ошибка получения списка источников фото (/api/venues/credits)');
     }
 
-    // 6. Проверка доступности (/api/venues/:id/availability)
+    // 6. Проверка доступности (/api/venues/:id/availability) — без персональных данных (п. 4.1.2 ТЗ)
     console.log('\n6. Проверка доступности площадки (/api/venues/1/availability)...');
     const availRes = await request({ path: '/api/venues/1/availability', method: 'GET' });
     console.log(`   Найдено бронирований в периоде: ${availRes.data.data.bookings.length}`);
+    for (const b of availRes.data.data.bookings) {
+      const forbiddenFields = ['purpose', 'organization_name', 'booked_by', 'last_name', 'first_name', 'patronymic', 'user_id', 'organization_id'];
+      for (const f of forbiddenFields) {
+        if (Object.prototype.hasOwnProperty.call(b, f)) {
+          throw new Error(`В публичном /availability обнаружено запрещённое поле "${f}"`);
+        }
+      }
+    }
+    for (const blk of availRes.data.data.blocks) {
+      if (Object.prototype.hasOwnProperty.call(blk, 'note')) {
+        throw new Error('В публичном /availability обнаружено запрещённое поле "note"');
+      }
+    }
+    console.log('   [УСПЕХ] Персональные данные, цель занятия и примечания в /availability отсутствуют.');
 
     // 7. Бронирование и тест конфликта времени (409 Conflict)
     console.log('\n7. Проверка создания бронирования и обработки конфликта (409)...');
@@ -396,6 +410,147 @@ async function runTests() {
       new_password: 'password123',
     });
     console.log('   Исходные данные профиля и пароль успешно восстановлены.');
+
+    // 11. Расширенные проверки (время, перенос, блокировки, статусы, venue_manager, audit_logs, feedback)
+    console.log('\n11. Расширенные проверки бизнес-логики и безопасности...');
+    const db = require('./src/config/db');
+    const pad = (n) => String(n).padStart(2, '0');
+    const dayPlus = (days) => {
+      const d = new Date(Date.now() + days * 86400000);
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    };
+    const testDate1 = dayPlus(20);
+    const testDate2 = dayPlus(21);
+
+    // 11.1. Бронь в прошлом -> 400
+    const pastDate = dayPlus(-2);
+    const pastRes = await request(
+      { path: '/api/bookings', method: 'POST', headers: { Authorization: `Bearer ${teacherToken}` } },
+      { venue_id: 1, start_at: `${pastDate}T10:00:00+07:00`, end_at: `${pastDate}T11:00:00+07:00`, purpose: 'Прошлое время', participants_count: 10 }
+    );
+    if (pastRes.status !== 400) throw new Error(`Ожидался статус 400 для брони в прошлом, получено ${pastRes.status}`);
+    console.log(`   11.1. Бронь в прошлом отклонена: статус ${pastRes.status}`);
+
+    // 11.2. Бронь вне 08:00-22:00 -> 400
+    const outsideRes = await request(
+      { path: '/api/bookings', method: 'POST', headers: { Authorization: `Bearer ${teacherToken}` } },
+      { venue_id: 1, start_at: `${testDate1}T21:30:00+07:00`, end_at: `${testDate1}T22:30:00+07:00`, purpose: 'Вне рабочего времени', participants_count: 10 }
+    );
+    if (outsideRes.status !== 400) throw new Error(`Ожидался статус 400 для времени вне 08:00-22:00, получено ${outsideRes.status}`);
+    console.log(`   11.2. Бронь вне 08:00-22:00 отклонена: статус ${outsideRes.status}`);
+
+    // 11.3. Создаём две брони для проверки переноса, 400 (<30 мин), 409 при пересечении и смены статуса
+    const b1Res = await request(
+      { path: '/api/bookings', method: 'POST', headers: { Authorization: `Bearer ${teacherToken}` } },
+      { venue_id: 1, start_at: `${testDate1}T10:00:00+07:00`, end_at: `${testDate1}T11:00:00+07:00`, purpose: 'Тест переноса 1', participants_count: 15 }
+    );
+    const b2Res = await request(
+      { path: '/api/bookings', method: 'POST', headers: { Authorization: `Bearer ${teacherToken}` } },
+      { venue_id: 1, start_at: `${testDate1}T12:00:00+07:00`, end_at: `${testDate1}T13:00:00+07:00`, purpose: 'Тест переноса 2', participants_count: 15 }
+    );
+    const b1Id = b1Res.data.data.id;
+    const b2Id = b2Res.data.data.id;
+
+    const shortResched = await request(
+      { path: `/api/bookings/${b1Id}`, method: 'PATCH', headers: { Authorization: `Bearer ${teacherToken}` } },
+      { start_at: `${testDate1}T14:00:00+07:00`, end_at: `${testDate1}T14:15:00+07:00` }
+    );
+    if (shortResched.status !== 400) throw new Error(`Ожидался статус 400 для интервала < 30 мин, получено ${shortResched.status}`);
+    console.log(`   11.3. Перенос на интервал < 30 мин отклонён: статус ${shortResched.status}`);
+
+    const overlapResched = await request(
+      { path: `/api/bookings/${b1Id}`, method: 'PATCH', headers: { Authorization: `Bearer ${teacherToken}` } },
+      { start_at: `${testDate1}T12:00:00+07:00`, end_at: `${testDate1}T13:00:00+07:00` }
+    );
+    if (overlapResched.status !== 409) throw new Error(`Ожидался статус 409 при переносе на занятый слот, получено ${overlapResched.status}`);
+    console.log(`   11.4. Перенос на занятый слот вернул 409 Conflict.`);
+
+    const okResched = await request(
+      { path: `/api/bookings/${b1Id}`, method: 'PATCH', headers: { Authorization: `Bearer ${teacherToken}` } },
+      { start_at: `${testDate2}T10:00:00+07:00`, end_at: `${testDate2}T11:00:00+07:00` }
+    );
+    if (okResched.status !== 200) throw new Error(`Ожидался статус 200 при успешном переносе, получено ${okResched.status}`);
+    console.log(`   11.5. Успешный перенос брони #${b1Id}: статус ${okResched.status}`);
+
+    // 11.6. Смена статуса брони администратором
+    const statusRes = await request(
+      { path: `/api/admin/bookings/${b1Id}/status`, method: 'PATCH', headers: { Authorization: `Bearer ${adminToken}` } },
+      { status: 'pending' }
+    );
+    if (statusRes.status !== 200 || statusRes.data.data.status !== 'pending') {
+      throw new Error(`Ожидался статус 200 и pending, получено ${statusRes.status}`);
+    }
+    console.log(`   11.6. Статус брони #${b1Id} изменён администратором на "pending".`);
+
+    // 11.7. Создание, изменение и снятие блокировки администратором
+    const blkCreate = await request(
+      { path: '/api/admin/blocks', method: 'POST', headers: { Authorization: `Bearer ${adminToken}` } },
+      { venue_id: 2, start_at: `${testDate2}T09:00:00+07:00`, end_at: `${testDate2}T12:00:00+07:00`, reason: 'Тестовый ремонт', note: 'Тест' }
+    );
+    if (blkCreate.status !== 201) throw new Error(`Ошибка создания блокировки: ${blkCreate.status}`);
+    const blkId = blkCreate.data.data.id;
+
+    const blkUpdate = await request(
+      { path: `/api/admin/blocks/${blkId}`, method: 'PUT', headers: { Authorization: `Bearer ${adminToken}` } },
+      { reason: 'Обновлённый ремонт' }
+    );
+    if (blkUpdate.status !== 200 || blkUpdate.data.data.reason !== 'Обновлённый ремонт') {
+      throw new Error(`Ошибка изменения блокировки: ${blkUpdate.status}`);
+    }
+
+    const blkDelete = await request(
+      { path: `/api/admin/blocks/${blkId}`, method: 'DELETE', headers: { Authorization: `Bearer ${adminToken}` } }
+    );
+    if (blkDelete.status !== 200) throw new Error(`Ошибка снятия блокировки: ${blkDelete.status}`);
+    console.log(`   11.7. Создание, изменение и снятие блокировки #${blkId} выполнены успешно.`);
+
+    // 11.8. Проверка прав venue_manager (своя площадка -> 200, чужая -> 403)
+    const mgrLogin = await request(
+      { path: '/api/auth/login', method: 'POST' },
+      { email: 'manager@sportnsk.ru', password: 'password123' }
+    );
+    const mgrToken = mgrLogin.data.data.token;
+
+    const mgrForbidden = await request(
+      { path: '/api/admin/venues/10', method: 'PUT', headers: { Authorization: `Bearer ${mgrToken}` } },
+      { dimensions: '99x99 м' }
+    );
+    if (mgrForbidden.status !== 403) throw new Error(`Ожидался статус 403 для чужой площадки, получено ${mgrForbidden.status}`);
+
+    const origVenue1 = await request({ path: '/api/venues/1', method: 'GET' });
+    const origDim = origVenue1.data.data.dimensions;
+    const mgrAllowed = await request(
+      { path: '/api/admin/venues/1', method: 'PUT', headers: { Authorization: `Bearer ${mgrToken}` } },
+      { dimensions: origDim }
+    );
+    if (mgrAllowed.status !== 200) throw new Error(`Ожидался статус 200 для своей площадки, получено ${mgrAllowed.status}`);
+    console.log(`   11.8. Разграничение прав venue_manager: чужая площадка -> 403, своя -> 200.`);
+
+    // 11.9. Проверка пополнения журнала audit_logs
+    const logsRes = await request({ path: '/api/admin/logs?limit=10', method: 'GET', headers: { Authorization: `Bearer ${adminToken}` } });
+    if (logsRes.status !== 200 || !(logsRes.data.data || []).length) {
+      throw new Error('Журнал audit_logs пуст после административных действий');
+    }
+    console.log(`   11.9. Журнал audit_logs пополнен (получено записей: ${logsRes.data.data.length}).`);
+
+    // 11.10. Проверка POST /api/feedback и GET /api/admin/feedback
+    const fbRes = await request(
+      { path: '/api/feedback', method: 'POST' },
+      { name: 'Тестовый Отправитель', email: 'feedback-test@school.ru', message: 'Тестовое обращение по работе системы' }
+    );
+    if (fbRes.status !== 201) throw new Error(`Ожидался статус 201 для POST /api/feedback, получено ${fbRes.status}`);
+    const fbId = fbRes.data.data.id;
+    const fbListRes = await request({ path: '/api/admin/feedback', method: 'GET', headers: { Authorization: `Bearer ${adminToken}` } });
+    if (fbListRes.status !== 200 || !(fbListRes.data.data || []).some(f => f.id === fbId)) {
+      throw new Error('Созданное обращение не найдено в GET /api/admin/feedback');
+    }
+    console.log(`   11.10. Форма обратной связи POST /api/feedback (201) и просмотр в админ-панели работают.`);
+
+    // Очистка тестовых записей для возврата БД в исходное состояние
+    await db.query('DELETE FROM bookings WHERE id IN ($1, $2, $3)', [newBooking.data.data.id, b1Id, b2Id]);
+    await db.query('DELETE FROM feedback WHERE id = $1', [fbId]);
+    await db.query("DELETE FROM users WHERE email LIKE 'test_no_patronymic_%@school.ru'");
+    console.log('   Тестовые записи удалены, база возвращена в исходное состояние.');
 
     console.log('\n==================================================');
     console.log('   ВСЕ ТЕСТЫ REST API УСПЕШНО ПРОЙДЕНЫ!');

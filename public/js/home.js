@@ -134,27 +134,25 @@ async function loadSportBlocks() {
 
   for (const block of SPORT_BLOCKS) {
     const sectionEl = document.createElement('div');
-    sectionEl.className = 'py-10 border-b border-[#d1fae5] last:border-b-0';
+    sectionEl.className = 'py-8 border-b border-[#E5E7EB] last:border-b-0';
     sectionEl.innerHTML = `
       <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
         <div>
-          <div class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#dcfce7] text-[#166534] mb-2">
-            <span>Вид спорта</span>
-          </div>
-          <h3 class="text-2xl font-bold text-slate-900">${block.title}</h3>
-          <p class="text-xs text-slate-600 mt-1 max-w-2xl leading-relaxed">${block.description}</p>
+          <span class="sb-badge sb-badge-success mb-2">Вид спорта</span>
+          <h3 class="text-xl font-semibold text-[#1A1A1A]">${block.title}</h3>
+          <p class="text-sm text-[#6B7280] mt-1 max-w-2xl leading-relaxed">${block.description}</p>
         </div>
-        <a href="/venues.html?sport_type_id=${block.id}" class="inline-flex items-center gap-1.5 text-xs font-bold text-[#16a34a] hover:text-[#15803d] hover:underline whitespace-nowrap">
+        <a href="/venues.html?sport_type_id=${block.id}" class="inline-flex items-center gap-1.5 text-sm font-medium text-[#16A34A] hover:text-[#15803D] whitespace-nowrap transition">
           <span>Все площадки вида «${block.title}»</span>
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M9 5l7 7-7 7" />
           </svg>
         </a>
       </div>
 
       <!-- Сетка 3 карточек -->
       <div id="sport-grid-${block.id}" class="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div class="col-span-3 text-center py-8 text-xs text-slate-400">
+        <div class="col-span-3 text-center py-8 text-sm text-[#6B7280]">
           Загрузка объектов «${block.title}»...
         </div>
       </div>
@@ -183,7 +181,7 @@ async function loadVenuesForSport(sportTypeId, fallbackPhoto) {
 
     if (venues.length === 0) {
       gridEl.innerHTML = `
-        <div class="col-span-3 p-8 border border-dashed border-[#d1fae5] bg-[#f0fdf4]/50 rounded-2xl text-center text-xs text-slate-500">
+        <div class="col-span-3 p-8 border border-dashed border-[#E5E7EB] bg-[#F5F6F7] rounded-2xl text-center text-sm text-[#6B7280]">
           Скоро появятся новые площадки
         </div>
       `;
@@ -195,8 +193,8 @@ async function loadVenuesForSport(sportTypeId, fallbackPhoto) {
       const districtLabel = v.district ? `${escapeHtml(v.district)} р-н` : '';
 
       return `
-        <div class="bg-white rounded-2xl border border-[#d1fae5] shadow-sm hover:shadow-md hover:border-[#16a34a] transition overflow-hidden flex flex-col justify-between">
-          <div class="relative w-full aspect-[4/3] bg-[#f0fdf4] overflow-hidden">
+        <div class="sb-card overflow-hidden flex flex-col justify-between hover:border-[#16A34A] transition">
+          <div class="relative w-full aspect-[4/3] bg-[#F3F4F6] overflow-hidden">
             <img src="${v.main_photo_url || fallbackPhoto}" 
                  alt="Иллюстративное фото: ${escapeHtml(v.name)}" 
                  loading="lazy"
@@ -205,38 +203,39 @@ async function loadVenuesForSport(sportTypeId, fallbackPhoto) {
                  onerror="this.onerror=null; this.src='${fallbackPhoto}';"
                  class="w-full h-full object-cover">
             <div class="absolute top-3 left-3 flex gap-1.5 flex-wrap">
-              <span class="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-[#dcfce7] text-[#166534] shadow-sm">
+              <span class="px-2.5 py-1 rounded-full text-xs font-medium bg-white text-[#1A1A1A] border border-[#E5E7EB]">
                 ${bankLabel}
               </span>
               ${districtLabel ? `
-                <span class="px-2 py-0.5 rounded-lg text-[10px] font-medium bg-white/90 text-slate-700 shadow-sm backdrop-blur">
+                <span class="px-2.5 py-1 rounded-full text-xs font-medium bg-white text-[#6B7280] border border-[#E5E7EB]">
                   ${districtLabel}
-                </span>` : ''}
-              ${v.has_lighting ? `
-                <span class="px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-[#dcfce7] text-[#166534] shadow-sm flex items-center gap-1">
-                  <span>💡</span> Освещение
                 </span>` : ''}
             </div>
           </div>
 
-          <div class="p-4 flex-grow flex flex-col justify-between">
+          <div class="p-5 flex-grow flex flex-col justify-between">
             <div>
-              <h4 class="font-bold text-slate-900 text-sm leading-snug line-clamp-1" title="${escapeHtml(v.name)}">
+              <h4 class="font-semibold text-[#1A1A1A] text-base leading-snug line-clamp-1" title="${escapeHtml(v.name)}">
                 ${escapeHtml(v.name)}
               </h4>
-              <p class="text-xs text-slate-500 mt-1 line-clamp-1" title="${escapeHtml(v.address)}">
-                📍 ${escapeHtml(v.address)}
+              <p class="text-xs text-[#6B7280] mt-1.5 flex items-center gap-1.5 line-clamp-1" title="${escapeHtml(v.address)}">
+                <svg class="w-3.5 h-3.5 flex-shrink-0 text-[#6B7280]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+                <span class="truncate">${escapeHtml(v.address)}</span>
               </p>
-              <div class="mt-2 text-[11px] text-slate-600 space-y-0.5">
-                <p><span class="text-slate-400">Покрытие:</span> <b>${escapeHtml(v.surface_type || 'Стандартное')}</b></p>
-                <p><span class="text-slate-400">Размеры:</span> <b>${escapeHtml(v.dimensions || 'Стандарт')}</b></p>
+              <div class="mt-3 flex flex-wrap gap-1.5">
+                <span class="sb-badge sb-badge-neutral">${escapeHtml(v.surface_type || 'Стандартное')}</span>
+                <span class="sb-badge sb-badge-neutral">${escapeHtml(v.dimensions || 'Стандарт')}</span>
+                ${v.has_lighting ? `<span class="sb-badge sb-badge-success">Освещение</span>` : ''}
+                ${v.has_fence ? `<span class="sb-badge sb-badge-neutral">Ограждение</span>` : ''}
               </div>
             </div>
 
-            <div class="pt-4 mt-3 border-t border-slate-100 flex items-center justify-between">
-              <span class="text-[10px] text-slate-400">${v.has_fence ? '🛡️ Ограждена' : 'Открытая зона'}</span>
-              <a href="/venue.html?id=${v.id}" class="px-4 py-1.5 bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-semibold rounded-xl shadow-sm transition">
-                Забронировать
+            <div class="pt-4 mt-4 border-t border-[#E5E7EB] flex items-center justify-end">
+              <a href="/venue.html?id=${v.id}" class="sb-btn sb-btn-primary sb-btn-sm">
+                Подробнее
               </a>
             </div>
           </div>
@@ -248,12 +247,12 @@ async function loadVenuesForSport(sportTypeId, fallbackPhoto) {
     let placeholderHtml = '';
     if (venues.length < 3) {
       placeholderHtml = `
-        <div class="p-8 border border-dashed border-[#d1fae5] bg-[#f0fdf4]/50 rounded-2xl flex flex-col items-center justify-center text-center text-xs text-slate-500">
-          <svg class="w-8 h-8 text-[#16a34a] mb-2 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+        <div class="p-8 border border-dashed border-[#E5E7EB] bg-[#F5F6F7] rounded-2xl flex flex-col items-center justify-center text-center text-xs text-[#6B7280]">
+          <svg class="w-8 h-8 text-[#6B7280] mb-2 opacity-60" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
           </svg>
-          <span class="font-medium">Скоро появятся новые площадки</span>
-          <span class="text-[10px] text-slate-400 mt-1">Идет подключение муниципальных объектов</span>
+          <span class="font-medium text-[#1A1A1A]">Скоро появятся новые площадки</span>
+          <span class="text-xs text-[#6B7280] mt-1">Идет подключение муниципальных объектов</span>
         </div>
       `;
     }
@@ -262,7 +261,7 @@ async function loadVenuesForSport(sportTypeId, fallbackPhoto) {
 
   } catch (err) {
     gridEl.innerHTML = `
-      <div class="col-span-3 p-4 bg-red-50 text-red-600 rounded-xl text-xs text-center">
+      <div class="col-span-3 p-4 bg-[#FEF2F2] text-[#B91C1C] border border-[#FECACA] rounded-xl text-xs text-center">
         Не удалось загрузить объекты данного вида спорта.
       </div>
     `;
@@ -274,31 +273,42 @@ function setupFeedbackForm() {
   const form = document.getElementById('feedback-form');
   if (!form) return;
 
-  form.addEventListener('submit', (e) => {
+  form.addEventListener('submit', async (e) => {
     e.preventDefault();
 
     const name = document.getElementById('fb-name').value.trim();
     const contact = document.getElementById('fb-contact').value.trim();
     const school = document.getElementById('fb-school').value.trim();
-    const message = document.getElementById('fb-message').value.trim();
+    const messageRaw = document.getElementById('fb-message').value.trim();
 
-    if (!name || !contact || !message) {
+    if (!name || !contact || !messageRaw) {
       showError('Заполните обязательные поля', 'Пожалуйста, укажите ваше имя, контактные данные и суть вопроса.');
       return;
     }
 
-    Swal.fire({
-      icon: 'success',
-      title: 'Обращение успешно отправлено',
-      html: `
-        <p class="text-xs text-slate-600 mb-2">Уважаемый(ая) <b>${escapeHtml(name)}</b>!</p>
-        <p class="text-xs text-slate-500">Ваше обращение принято к рассмотрению отделом координации спортивных объектов. Ответ будет направлен на <b>${escapeHtml(contact)}</b> в течение 1 рабочего дня.</p>
-      `,
-      confirmButtonText: 'Отлично',
-      confirmButtonColor: '#16a34a',
-      customClass: { popup: 'rounded-2xl shadow-xl' }
-    });
+    const fullMessage = school ? `[ОУ: ${school}] ${messageRaw}` : messageRaw;
 
-    form.reset();
+    try {
+      await api.post('/feedback', {
+        name,
+        email: contact,
+        message: fullMessage,
+      });
+
+      Swal.fire({
+        ...SWAL_BASE_CONFIG,
+        icon: 'success',
+        title: 'Обращение отправлено',
+        html: `
+          <p class="text-sm text-[#1A1A1A] mb-2">Уважаемый(ая) <b>${escapeHtml(name)}</b>,</p>
+          <p class="text-sm text-[#6B7280]">ваше обращение сохранено и передано в отдел координации спортивных объектов. Ответ будет направлен на <b>${escapeHtml(contact)}</b>.</p>
+        `,
+        confirmButtonText: 'Понятно',
+      });
+
+      form.reset();
+    } catch (err) {
+      showError('Ошибка отправки', err.error || 'Не удалось отправить обращение');
+    }
   });
 }

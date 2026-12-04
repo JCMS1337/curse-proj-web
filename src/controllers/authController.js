@@ -14,6 +14,12 @@ const {
   changePasswordSchema,
 } = require('../middleware/validate');
 
+function getJwtSecret() {
+  if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
+  if (process.env.NODE_ENV === 'test') return 'test_jwt_secret_sportbook';
+  throw new AppError('Сервер не настроен: отсутствует секретный ключ JWT_SECRET', 500);
+}
+
 // Генерация JWT токена (содержит только неизменяемые реквизиты: id, email, roleId, roleName)
 function generateToken(user) {
   return jwt.sign(
@@ -23,7 +29,7 @@ function generateToken(user) {
       roleId: user.role_id,
       roleName: user.role_name,
     },
-    process.env.JWT_SECRET || 'super_secret_jwt_key_sport_booking_2026_coursework',
+    getJwtSecret(),
     { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
   );
 }

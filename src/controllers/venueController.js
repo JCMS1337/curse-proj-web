@@ -216,15 +216,10 @@ async function getVenueAvailability(req, res, next) {
       throw new AppError('Дата окончания периода должна быть позже даты начала', 400);
     }
 
-    // 1. Получаем активные бронирования
+    // 1. Получаем активные бронирования (без персональных данных и цели занятия, п. 4.1.2 ТЗ)
     const bookingsRes = await db.query(
-      `SELECT b.id, b.start_at, b.end_at, b.purpose, b.status,
-              o.name AS organization_name,
-              CONCAT_WS(' ', u.last_name, u.first_name, u.patronymic) AS booked_by,
-              u.last_name, u.first_name, u.patronymic
+      `SELECT b.id, b.start_at, b.end_at, b.status
        FROM bookings b
-       LEFT JOIN organizations o ON b.organization_id = o.id
-       LEFT JOIN users u ON b.user_id = u.id
        WHERE b.venue_id = $1 
           AND b.status != 'cancelled'
           AND tstzrange(b.start_at, b.end_at) && tstzrange($2::timestamptz, $3::timestamptz)
@@ -232,9 +227,9 @@ async function getVenueAvailability(req, res, next) {
       [venueId, fromDate.toISOString(), toDate.toISOString()]
     );
 
-    // 2. Получаем блокировки площадки (ремонт, техобслуживание)
+    // 2. Получаем блокировки площадки (ремонт, техобслуживание, без примечания note)
     const blocksRes = await db.query(
-      `SELECT vb.id, vb.start_at, vb.end_at, vb.reason, vb.note
+      `SELECT vb.id, vb.start_at, vb.end_at, vb.reason
        FROM venue_blocks vb
        WHERE vb.venue_id = $1 
           AND tstzrange(vb.start_at, vb.end_at) && tstzrange($2::timestamptz, $3::timestamptz)
@@ -306,6 +301,27 @@ async function getPhotoCredits(req, res, next) {
   }
 }
 
+// Отправка обращения через форму обратной связи
+async function submitFeedback(req, res, next) {
+  try {
+    const { name, email, message } = req.body;
+    const result = await db.query(
+      `INSERT INTO feedback (name, email, message)
+       VALUES ($1, $2, $3)
+       RETURNING id, name, email, message, created_at`,
+      [name, email, message]
+    );
+
+    res.status(201).json({
+      success: true,
+      message: 'Обращение успешно сохранено и передано в отдел координации',
+      data: result.rows[0],
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   getVenues,
   getVenueById,
@@ -313,4 +329,5 @@ module.exports = {
   getSportTypes,
   getDistricts,
   getPhotoCredits,
+  submitFeedback,
 };

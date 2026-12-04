@@ -4,6 +4,7 @@
 
 let currentAdminTab = 'bookings';
 let cachedSportTypes = [];
+let cachedDistricts = [];
 let cachedVenues = [];
 let cachedRoles = [];
 let cachedOrganizations = [];
@@ -13,6 +14,7 @@ let cachedAdminVenues = [];
 let cachedAdminBlocks = [];
 let cachedAdminUsers = [];
 let cachedAdminLogs = [];
+let cachedAdminFeedback = [];
 
 const adminSortState = {
   bookings: { key: 'start_at', dir: 'desc' },
@@ -30,6 +32,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('admin-tab-logs')?.classList.remove('hidden');
   } else {
     document.getElementById('admin-tab-users')?.classList.add('hidden');
+    document.querySelector('button[onclick="openCreateVenueModal()"]')?.classList.add('hidden');
   }
 
   await loadDictionariesForModals();
@@ -43,18 +46,20 @@ document.addEventListener('DOMContentLoaded', async () => {
 function switchAdminTab(tab) {
   currentAdminTab = tab;
 
-  const tabs = ['bookings', 'venues', 'blocks', 'users', 'logs'];
+  const tabs = ['bookings', 'venues', 'blocks', 'users', 'logs', 'feedback'];
   tabs.forEach(t => {
     const btn = document.getElementById(`admin-tab-${t}`);
     const sec = document.getElementById(`section-${t}`);
     if (!btn || !sec) return;
+    const isHidden = btn.classList.contains('hidden');
     if (t === tab) {
-      btn.className = 'pb-3 text-[#16a34a] border-b-2 border-[#16a34a] whitespace-nowrap transition';
+      btn.className = 'px-4 py-2 text-sm font-semibold text-[#1A1A1A] bg-white border border-[#E5E7EB] rounded-lg whitespace-nowrap transition';
       sec.classList.remove('hidden');
     } else {
-      btn.className = 'pb-3 text-slate-500 hover:text-slate-800 whitespace-nowrap transition';
+      btn.className = 'px-4 py-2 text-sm font-medium text-[#6B7280] hover:text-[#1A1A1A] rounded-lg whitespace-nowrap transition';
       sec.classList.add('hidden');
     }
+    if (isHidden) btn.classList.add('hidden');
   });
 
   if (tab === 'bookings') loadAdminBookings();
@@ -62,6 +67,7 @@ function switchAdminTab(tab) {
   if (tab === 'blocks') loadAdminBlocks();
   if (tab === 'users') loadAdminUsers();
   if (tab === 'logs') loadAdminLogs();
+  if (tab === 'feedback') loadAdminFeedback();
 }
 
 // Универсальная сортировка таблиц
@@ -249,8 +255,8 @@ function renderAdminVenues() {
         <span class="block text-[10px] text-slate-400">${escapeHtml(v.district || '—')} район (${v.bank === 'left' ? 'левый берег' : 'правый берег'})</span>
       </td>
       <td class="p-3.5 text-[11px] text-slate-500">
-        ${v.has_lighting ? '💡 Освещение ' : ''}
-        ${v.has_fence ? '🛡️ Ограждение' : ''}
+        ${v.has_lighting ? '<span class="sb-badge sb-badge-neutral mr-1">Освещение</span>' : ''}
+        ${v.has_fence ? '<span class="sb-badge sb-badge-neutral">Ограждение</span>' : ''}
       </td>
       <td class="p-3.5 font-bold text-slate-700 text-center">${v.total_bookings}</td>
       <td class="p-3.5">
@@ -259,9 +265,14 @@ function renderAdminVenues() {
           : '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500">Скрыта</span>'}
       </td>
       <td class="p-3.5 text-right whitespace-nowrap">
-        <button onclick="toggleVenueActive(${v.id}, ${v.is_active})" class="px-2.5 py-1 text-[11px] font-semibold ${v.is_active ? 'bg-amber-50 hover:bg-amber-100 text-amber-700' : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'} rounded-lg transition">
-          ${v.is_active ? 'Деактивировать' : 'Активировать'}
-        </button>
+        <div class="flex items-center justify-end gap-1.5">
+          <button onclick="openEditVenueModal(${v.id})" class="px-2.5 py-1 text-[11px] font-semibold bg-slate-100 hover:bg-[#dcfce7] text-slate-700 hover:text-[#166534] rounded-lg transition">
+            Редактировать
+          </button>
+          <button onclick="toggleVenueActive(${v.id}, ${v.is_active})" class="px-2.5 py-1 text-[11px] font-semibold ${v.is_active ? 'bg-amber-50 hover:bg-amber-100 text-amber-700' : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'} rounded-lg transition">
+            ${v.is_active ? 'Деактивировать' : 'Активировать'}
+          </button>
+        </div>
       </td>
     </tr>
   `).join('');
@@ -378,9 +389,16 @@ function renderAdminUsers() {
       <td class="p-3.5 text-slate-600">${escapeHtml(u.organization_name || '—')}</td>
       <td class="p-3.5 font-bold text-slate-800 text-center">${u.bookings_count}</td>
       <td class="p-3.5 text-right whitespace-nowrap">
-        <button onclick="openEditUserModal(${u.id})" class="px-2.5 py-1 text-[11px] font-semibold bg-slate-100 hover:bg-[#dcfce7] text-slate-700 hover:text-[#166534] rounded-lg transition">
-          Редактировать
-        </button>
+        <div class="flex items-center justify-end gap-1.5">
+          ${u.role_name === 'venue_manager' ? `
+            <button onclick="openAssignVenuesModal(${u.id})" class="px-2.5 py-1 text-[11px] font-semibold bg-amber-50 hover:bg-amber-100 text-amber-800 rounded-lg transition">
+              Площадки (${(u.managed_venue_ids || []).length})
+            </button>
+          ` : ''}
+          <button onclick="openEditUserModal(${u.id})" class="px-2.5 py-1 text-[11px] font-semibold bg-slate-100 hover:bg-[#dcfce7] text-slate-700 hover:text-[#166534] rounded-lg transition">
+            Редактировать
+          </button>
+        </div>
       </td>
     </tr>
   `).join('');
@@ -440,10 +458,12 @@ function renderAdminLogs() {
   const actionLabels = {
     update_booking_status: 'Статус брони',
     update_user: 'Редакт. пользователя',
+    assign_venue_manager: 'Назначение управляющего',
     create_venue: 'Создана площадка',
     update_venue: 'Обновлена площадка',
     delete_venue: 'Скрыта площадка',
     create_block: 'Блокировка',
+    update_block: 'Обновление блокировки',
     delete_block: 'Снятие блокировки',
   };
 
@@ -467,6 +487,33 @@ function renderAdminLogs() {
   `).join('');
 }
 
+// 6. ОБРАЩЕНИЯ ОБРАТНОЙ СВЯЗИ
+async function loadAdminFeedback() {
+  const tbody = document.getElementById('admin-feedback-tbody');
+  if (!tbody) return;
+  tbody.innerHTML = `<tr><td colspan="5" class="p-8 text-center text-slate-400 text-xs">Загрузка...</td></tr>`;
+
+  try {
+    const res = await api.get('/admin/feedback');
+    cachedAdminFeedback = res.data || [];
+    if (cachedAdminFeedback.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="5" class="p-8 text-center text-slate-400 text-xs">Обращений пока нет</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = cachedAdminFeedback.map(f => `
+      <tr class="hover:bg-slate-50/80 transition">
+        <td class="p-3.5 font-bold text-slate-500">#${f.id}</td>
+        <td class="p-3.5 whitespace-nowrap text-slate-700">${formatDateTime(f.created_at)}</td>
+        <td class="p-3.5 font-semibold text-slate-900">${escapeHtml(f.name)}</td>
+        <td class="p-3.5 text-slate-600">${escapeHtml(f.email)}</td>
+        <td class="p-3.5 text-slate-700 max-w-lg">${escapeHtml(f.message)}</td>
+      </tr>
+    `).join('');
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="5" class="p-8 text-center text-red-500 text-xs">${escapeHtml(err.error || 'Ошибка загрузки обращений')}</td></tr>`;
+  }
+}
+
 // ЗАГРУЗКА СПРАВОЧНИКОВ ДЛЯ МОДАЛОК
 async function loadDictionariesForModals() {
   try {
@@ -474,10 +521,21 @@ async function loadDictionariesForModals() {
     cachedSportTypes = res.data?.sport_types || [];
     cachedRoles = res.data?.roles || [];
     cachedOrganizations = res.data?.organizations || [];
+    cachedDistricts = res.data?.districts || [];
 
     const sportSelect = document.getElementById('venue-new-sport');
     if (sportSelect) {
       sportSelect.innerHTML = cachedSportTypes.map(st => `<option value="${st.id}">${escapeHtml(st.name)}</option>`).join('');
+    }
+
+    const editSportSelect = document.getElementById('venue-edit-sport');
+    if (editSportSelect) {
+      editSportSelect.innerHTML = cachedSportTypes.map(st => `<option value="${st.id}">${escapeHtml(st.name)}</option>`).join('');
+    }
+
+    const editDistrictSelect = document.getElementById('venue-edit-district');
+    if (editDistrictSelect) {
+      editDistrictSelect.innerHTML = cachedDistricts.map(d => `<option value="${d.id}">${escapeHtml(d.name)} (${d.bank === 'left' ? 'левый' : 'правый'} берег)</option>`).join('');
     }
 
     const roleSelect = document.getElementById('edit-user-role');
@@ -495,7 +553,7 @@ async function loadDictionariesForModals() {
 
 async function loadVenuesForModals() {
   try {
-    const res = await api.get('/venues?is_active=all');
+    const res = await api.get('/admin/venues');
     cachedVenues = res.data || [];
     const select = document.getElementById('block-venue-id');
     if (select) {
@@ -504,13 +562,73 @@ async function loadVenuesForModals() {
   } catch (e) {}
 }
 
-// МОДАЛКИ: ДОБАВЛЕНИЕ ПЛОЩАДКИ
+// МОДАЛКИ: ДОБАВЛЕНИЕ И РЕДАКТИРОВАНИЕ ПЛОЩАДКИ
 function openCreateVenueModal() {
   document.getElementById('create-venue-modal').classList.remove('hidden');
 }
 
 function closeCreateVenueModal() {
   document.getElementById('create-venue-modal').classList.add('hidden');
+}
+
+async function openEditVenueModal(venueId) {
+  try {
+    const res = await api.get(`/venues/${venueId}`);
+    const v = res.data;
+    if (!v) return;
+
+    document.getElementById('venue-edit-id').value = v.id;
+    document.getElementById('venue-edit-name').value = v.name || '';
+    document.getElementById('venue-edit-sport').value = String(v.sport_type_id || '');
+    const matchedDistrict = cachedDistricts.find(d => d.name === v.district);
+    if (matchedDistrict) {
+      document.getElementById('venue-edit-district').value = String(matchedDistrict.id);
+    }
+    document.getElementById('venue-edit-address').value = v.address || '';
+    document.getElementById('venue-edit-lat').value = v.latitude || '';
+    document.getElementById('venue-edit-lng').value = v.longitude || '';
+    document.getElementById('venue-edit-dimensions').value = v.dimensions || '';
+    document.getElementById('venue-edit-surface').value = v.surface_type || '';
+    document.getElementById('venue-edit-lighting').checked = !!v.has_lighting;
+    document.getElementById('venue-edit-fence').checked = !!v.has_fence;
+    document.getElementById('venue-edit-desc').value = v.description || '';
+    document.getElementById('venue-edit-photos').value = (v.photos || []).map(p => p.photo_url).join('\n');
+    document.getElementById('venue-edit-equipment').value = (v.equipment || [])
+      .map(eq => `${eq.name} | ${eq.quantity} | ${eq.condition || 'Хорошее'}`)
+      .join('\n');
+
+    document.getElementById('edit-venue-modal').classList.remove('hidden');
+  } catch (err) {
+    showError('Ошибка загрузки', err.error || 'Не удалось загрузить данные площадки');
+  }
+}
+
+function closeEditVenueModal() {
+  document.getElementById('edit-venue-modal').classList.add('hidden');
+}
+
+// МОДАЛКА: НАЗНАЧЕНИЕ ПЛОЩАДОК УПРАВЛЯЮЩЕМУ
+function openAssignVenuesModal(userId) {
+  const user = cachedAdminUsers.find(u => u.id === userId);
+  if (!user) return;
+
+  document.getElementById('assign-user-id').value = user.id;
+  document.getElementById('assign-user-label').textContent = `Управляющий: ${user.full_name || user.email}`;
+
+  const assignedSet = new Set((user.managed_venue_ids || []).map(Number));
+  const listEl = document.getElementById('assign-venues-list');
+  listEl.innerHTML = cachedVenues.map(v => `
+    <label class="flex items-center gap-2 p-1.5 rounded-lg hover:bg-white cursor-pointer">
+      <input type="checkbox" class="assign-venue-checkbox w-4 h-4 text-[#16a34a] rounded" value="${v.id}" ${assignedSet.has(Number(v.id)) ? 'checked' : ''}>
+      <span class="font-medium text-slate-800">#${v.id} — ${escapeHtml(v.name)}</span>
+    </label>
+  `).join('');
+
+  document.getElementById('assign-venues-modal').classList.remove('hidden');
+}
+
+function closeAssignVenuesModal() {
+  document.getElementById('assign-venues-modal').classList.add('hidden');
 }
 
 // МОДАЛКИ: БЛОКИРОВКА ПЛОЩАДКИ
@@ -633,6 +751,78 @@ function setupAdminForms() {
       loadAdminBlocks();
     } catch (err) {
       showError('Конфликт блокировки', err.error || 'Не удалось установить блокировку (возможно, на этот период уже есть активные брони).');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // Редактирование площадки
+  document.getElementById('edit-venue-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const venueId = document.getElementById('venue-edit-id').value;
+    const photos = document.getElementById('venue-edit-photos').value
+      .split('\n')
+      .map(s => s.trim())
+      .filter(Boolean);
+    const equipment = document.getElementById('venue-edit-equipment').value
+      .split('\n')
+      .map(line => line.trim())
+      .filter(Boolean)
+      .map(line => {
+        const [name, qty, condition] = line.split('|').map(s => s.trim());
+        return { name, quantity: parseInt(qty, 10) || 1, condition: condition || 'Хорошее' };
+      })
+      .filter(item => item.name);
+
+    const payload = {
+      name: document.getElementById('venue-edit-name').value.trim(),
+      sport_type_id: parseInt(document.getElementById('venue-edit-sport').value, 10),
+      district_id: parseInt(document.getElementById('venue-edit-district').value, 10),
+      address: document.getElementById('venue-edit-address').value.trim(),
+      latitude: parseFloat(document.getElementById('venue-edit-lat').value),
+      longitude: parseFloat(document.getElementById('venue-edit-lng').value),
+      dimensions: document.getElementById('venue-edit-dimensions').value.trim(),
+      surface_type: document.getElementById('venue-edit-surface').value.trim(),
+      has_lighting: document.getElementById('venue-edit-lighting').checked,
+      has_fence: document.getElementById('venue-edit-fence').checked,
+      description: document.getElementById('venue-edit-desc').value.trim(),
+      photos,
+      equipment,
+    };
+
+    const btn = document.getElementById('edit-venue-btn');
+    btn.disabled = true;
+
+    try {
+      await api.put(`/admin/venues/${venueId}`, payload);
+      closeEditVenueModal();
+      showSuccess('Площадка обновлена', 'Изменения сохранены.');
+      await loadVenuesForModals();
+      loadAdminVenues();
+    } catch (err) {
+      showError('Ошибка сохранения', err.error || 'Не удалось обновить площадку');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // Назначение площадок управляющему
+  document.getElementById('assign-venues-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const userId = document.getElementById('assign-user-id').value;
+    const venue_ids = Array.from(document.querySelectorAll('.assign-venue-checkbox:checked'))
+      .map(cb => parseInt(cb.value, 10));
+
+    const btn = document.getElementById('assign-venues-btn');
+    btn.disabled = true;
+
+    try {
+      await api.put(`/admin/users/${userId}/venues`, { venue_ids });
+      closeAssignVenuesModal();
+      showSuccess('Назначения сохранены', 'Список закрепленных площадок обновлён.');
+      loadAdminUsers();
+    } catch (err) {
+      showError('Ошибка сохранения', err.error || 'Не удалось сохранить назначения');
     } finally {
       btn.disabled = false;
     }

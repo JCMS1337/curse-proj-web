@@ -107,9 +107,46 @@ async function loadSportTypes() {
       opt.textContent = st.name;
       select.appendChild(opt);
     });
+    renderSportChips(sportTypes);
   } catch (err) {
     console.error('Ошибка загрузки видов спорта:', err);
   }
+}
+
+function renderSportChips(sportTypes) {
+  const bar = document.getElementById('sport-chips-bar');
+  const select = document.getElementById('filter-sport');
+  if (!bar || !select) return;
+
+  const items = [{ id: '', name: 'Все виды' }, ...sportTypes];
+  bar.innerHTML = items.map(st => {
+    const active = String(select.value) === String(st.id);
+    return `<button type="button" data-sport-id="${st.id}" class="sb-chip ${active ? 'sb-chip-active' : ''}">${escapeHtml(st.name)}</button>`;
+  }).join('');
+
+  bar.querySelectorAll('button[data-sport-id]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      select.value = btn.dataset.sportId;
+      syncFilterChipsUI();
+      fetchVenues();
+    });
+  });
+}
+
+function syncFilterChipsUI() {
+  const sportVal = document.getElementById('filter-sport')?.value || '';
+  document.querySelectorAll('#sport-chips-bar button[data-sport-id]').forEach(btn => {
+    const active = String(btn.dataset.sportId) === String(sportVal);
+    btn.className = `sb-chip ${active ? 'sb-chip-active' : ''}`;
+  });
+
+  const bankVal = document.getElementById('filter-bank')?.value || '';
+  document.querySelectorAll('#bank-toggle-bar button[data-bank]').forEach(btn => {
+    const active = String(btn.dataset.bank) === String(bankVal);
+    btn.className = active
+      ? 'px-3 py-1.5 text-xs font-semibold rounded-lg bg-white text-[#1A1A1A] border border-[#E5E7EB] transition'
+      : 'px-3 py-1.5 text-xs font-medium rounded-lg text-[#6B7280] hover:text-[#1A1A1A] transition';
+  });
 }
 
 // Считывание параметров фильтра из URL
@@ -136,6 +173,7 @@ function parseUrlFilters() {
     const select = document.getElementById('filter-district');
     if (select) select.value = district;
   }
+  syncFilterChipsUI();
 }
 
 // Настройка слушателей событий на фильтрах
@@ -154,11 +192,19 @@ function setupFilterListeners() {
     debounceTimer = setTimeout(fetchVenues, 300);
   });
 
-  sportSelect?.addEventListener('change', fetchVenues);
-  bankSelect?.addEventListener('change', fetchVenues);
+  sportSelect?.addEventListener('change', () => { syncFilterChipsUI(); fetchVenues(); });
+  bankSelect?.addEventListener('change', () => { syncFilterChipsUI(); fetchVenues(); });
   districtSelect?.addEventListener('change', fetchVenues);
   lightingCheck?.addEventListener('change', fetchVenues);
   fenceCheck?.addEventListener('change', fetchVenues);
+
+  document.querySelectorAll('#bank-toggle-bar button[data-bank]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (bankSelect) bankSelect.value = btn.dataset.bank;
+      syncFilterChipsUI();
+      fetchVenues();
+    });
+  });
 
   resetBtn?.addEventListener('click', () => {
     if (searchInput) searchInput.value = '';
@@ -167,6 +213,7 @@ function setupFilterListeners() {
     if (districtSelect) districtSelect.value = '';
     if (lightingCheck) lightingCheck.checked = false;
     if (fenceCheck) fenceCheck.checked = false;
+    syncFilterChipsUI();
     window.history.replaceState({}, '', window.location.pathname);
     fetchVenues();
   });
@@ -257,9 +304,9 @@ function renderVenuesList(venues) {
 
   if (venues.length === 0) {
     container.innerHTML = `
-      <div class="p-8 text-center text-slate-400 text-xs">
-        <svg class="w-12 h-12 mx-auto text-slate-300 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+      <div class="p-8 text-center text-[#6B7280] text-sm">
+        <svg class="w-10 h-10 mx-auto text-[#9CA3AF] mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
         </svg>
         Площадок по выбранным фильтрам не найдено.
       </div>
@@ -274,37 +321,33 @@ function renderVenuesList(venues) {
       const fallbackUrl = `/img/venues/${getSportFolder(v.sport_type_id)}/1.svg`;
 
       return `
-    <div id="venue-card-${v.id}" class="venue-card p-3 rounded-xl border border-[#d1fae5] hover:border-[#16a34a] hover:shadow-sm bg-white transition cursor-pointer flex gap-3" onclick="focusOnVenue(${v.id})">
-      <div class="w-28 flex-shrink-0 overflow-hidden rounded-lg bg-[#f0fdf4]" style="aspect-ratio: 4/3;">
+    <div id="venue-card-${v.id}" class="venue-card rounded-2xl border border-[#E5E7EB] hover:border-[#16A34A] bg-white transition cursor-pointer overflow-hidden flex flex-col sm:flex-row" onclick="focusOnVenue(${v.id})">
+      <div class="sm:w-36 h-36 sm:h-auto flex-shrink-0 overflow-hidden bg-[#F3F4F6]">
         <img src="${v.main_photo_url || fallbackUrl}" 
              alt="Иллюстративное фото: ${escapeHtml(v.name)}" 
              loading="lazy"
-             width="112"
-             height="84"
+             width="160"
+             height="120"
              onerror="this.onerror=null; this.src='${fallbackUrl}';"
              class="w-full h-full object-cover">
       </div>
 
-      <div class="flex-grow flex flex-col justify-between overflow-hidden">
+      <div class="p-4 flex-grow flex flex-col justify-between min-w-0">
         <div>
-          <div class="flex items-center gap-1.5 mb-1 flex-wrap">
-            <span class="px-2 py-0.5 text-[10px] font-bold bg-[#dcfce7] text-[#166534] rounded-md">
-              ${escapeHtml(sportName)}
-            </span>
-            <span class="px-2 py-0.5 text-[10px] font-medium bg-slate-100 text-slate-600 rounded-md">
-              ${bankLabel}
-            </span>
-            ${v.district ? `<span class="text-[10px] text-slate-400 font-medium">${escapeHtml(v.district)} р-н</span>` : ''}
-            ${v.has_lighting ? `<span class="px-1.5 py-0.5 text-[10px] font-semibold bg-[#dcfce7] text-[#166534] rounded-md flex items-center gap-1"><span>💡</span> Освещение</span>` : ''}
+          <h4 class="font-semibold text-[#1A1A1A] text-sm leading-snug line-clamp-1">${escapeHtml(v.name)}</h4>
+          <p class="text-xs text-[#6B7280] line-clamp-1 mt-1">${escapeHtml(v.address)}</p>
+          <div class="flex items-center gap-1.5 mt-2.5 flex-wrap">
+            <span class="sb-badge sb-badge-success">${escapeHtml(sportName)}</span>
+            <span class="sb-badge sb-badge-neutral">${bankLabel}</span>
+            ${v.has_lighting ? `<span class="sb-badge sb-badge-neutral">Освещение</span>` : ''}
+            ${v.has_fence ? `<span class="sb-badge sb-badge-neutral">Ограждение</span>` : ''}
           </div>
-          <h4 class="font-bold text-slate-900 text-xs leading-snug line-clamp-1">${escapeHtml(v.name)}</h4>
-          <p class="text-[11px] text-slate-500 line-clamp-1 mt-0.5">${escapeHtml(v.address)}</p>
         </div>
 
-        <div class="flex items-center justify-between pt-2 border-t border-slate-100 mt-1">
-          <span class="text-[10px] text-slate-500 font-medium">${escapeHtml(v.surface_type || 'Стандартное')}</span>
-          <a href="/venue.html?id=${v.id}" class="px-3 py-1 text-xs font-semibold bg-[#16a34a] hover:bg-[#15803d] text-white rounded-lg transition" onclick="event.stopPropagation()">
-            Забронировать
+        <div class="flex items-center justify-between pt-3 border-t border-[#E5E7EB] mt-3">
+          <span class="text-xs text-[#6B7280] truncate pr-2">${escapeHtml(v.district ? `${v.district} р-н` : (v.surface_type || 'Стандартное'))}</span>
+          <a href="/venue.html?id=${v.id}" class="text-xs font-semibold text-[#16A34A] hover:text-[#15803D] whitespace-nowrap" onclick="event.stopPropagation()">
+            Подробнее →
           </a>
         </div>
       </div>
@@ -337,7 +380,7 @@ function renderMapMarkers(venues) {
     const icon = L.divIcon({
       className: 'sportbook-venue-pin',
       html: `
-        <div style="background-color: ${cfg.bg}; color: white; width: 32px; height: 32px; ${cfg.shape} display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.25); border: 2.5px solid white; cursor: pointer; transition: transform 0.15s ease;">
+        <div style="background-color: #16A34A; color: white; width: 32px; height: 32px; ${cfg.shape} display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 4px rgba(0,0,0,0.18); border: 2px solid white; cursor: pointer;">
           <div style="${cfg.svgStyle || ''} display: flex; align-items: center; justify-content: center;">
             ${cfg.svg}
           </div>
@@ -352,26 +395,25 @@ function renderMapMarkers(venues) {
 
     const bankLabel = v.bank === 'left' ? 'Левый берег' : 'Правый берег';
     const popupContent = `
-      <div style="width: 250px; font-family: inherit;">
+      <div style="width: 256px; font-family: inherit;">
         <img src="${v.main_photo_url || fallbackUrl}" 
              alt="${escapeHtml(v.name)}"
              onerror="this.onerror=null; this.src='${fallbackUrl}';"
-             style="width: 100%; height: 130px; object-fit: cover; aspect-ratio: 4/3; display: block;">
-        <div style="padding: 12px;">
-          <div style="display: flex; gap: 4px; margin-bottom: 6px; flex-wrap: wrap;">
-            <span style="font-size: 10px; background: #dcfce7; color: #166534; font-weight: 700; padding: 2px 6px; border-radius: 4px;">
+             style="width: 100%; height: 132px; object-fit: cover; display: block;">
+        <div style="padding: 14px;">
+          <div style="display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: wrap;">
+            <span style="font-size: 11px; background: #DCFCE7; color: #166534; font-weight: 500; padding: 2px 8px; border-radius: 9999px;">
               ${escapeHtml(v.sport_type_name || v.sport_type)}
             </span>
-            <span style="font-size: 10px; background: #f1f5f9; color: #475569; font-weight: 600; padding: 2px 6px; border-radius: 4px;">
+            <span style="font-size: 11px; background: #F3F4F6; color: #6B7280; font-weight: 500; padding: 2px 8px; border-radius: 9999px;">
               ${bankLabel}
             </span>
-            ${v.has_lighting ? `<span style="font-size: 10px; background: #dcfce7; color: #166534; font-weight: 600; padding: 2px 6px; border-radius: 4px;">💡 Свет</span>` : ''}
           </div>
-          <h4 style="margin: 0 0 4px 0; font-weight: bold; font-size: 13px; color: #0f172a; line-height: 1.3;">${escapeHtml(v.name)}</h4>
-          <p style="margin: 0 0 10px 0; font-size: 11px; color: #64748b;">${escapeHtml(v.address)}</p>
+          <h4 style="margin: 0 0 4px 0; font-weight: 600; font-size: 14px; color: #1A1A1A; line-height: 1.35;">${escapeHtml(v.name)}</h4>
+          <p style="margin: 0 0 12px 0; font-size: 12px; color: #6B7280;">${escapeHtml(v.address)}</p>
           <a href="/venue.html?id=${v.id}" 
-             style="display: block; text-align: center; background: #16a34a; color: white; padding: 7px 12px; border-radius: 8px; text-decoration: none; font-size: 11px; font-weight: 700;">
-            Открыть карточку и бронь
+             style="display: block; text-align: center; background: #16A34A; color: white; padding: 10px 14px; border-radius: 12px; text-decoration: none; font-size: 13px; font-weight: 600;">
+            Подробнее
           </a>
         </div>
       </div>

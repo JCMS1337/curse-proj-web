@@ -89,6 +89,7 @@ function requireAuth(allowedRoles = []) {
 
   if (allowedRoles.length > 0 && !hasRole(...allowedRoles)) {
     Swal.fire({
+      ...SWAL_BASE_CONFIG,
       icon: 'error',
       title: 'Доступ ограничен',
       text: 'У вашей учетной записи нет прав для просмотра данной страницы.',
@@ -102,72 +103,112 @@ function requireAuth(allowedRoles = []) {
   return true;
 }
 
+// Общая конфигурация уведомлений SweetAlert2
+const SWAL_BASE_CONFIG = {
+  buttonsStyling: false,
+  showClass: { popup: '' },
+  hideClass: { popup: '' },
+  customClass: {
+    popup: 'sb-swal-popup',
+    title: 'sb-swal-title',
+    htmlContainer: 'sb-swal-html',
+    confirmButton: 'sb-swal-confirm',
+    cancelButton: 'sb-swal-cancel',
+  },
+};
+
 // Уведомления через SweetAlert2
 function showSuccess(title, text = '') {
   return Swal.fire({
+    ...SWAL_BASE_CONFIG,
     icon: 'success',
     title,
     text,
     timer: 2500,
     showConfirmButton: false,
-    customClass: { popup: 'rounded-2xl shadow-xl' }
   });
 }
 
 function showError(title, text = '') {
   return Swal.fire({
+    ...SWAL_BASE_CONFIG,
     icon: 'error',
     title,
     text,
     confirmButtonText: 'Понятно',
-    confirmButtonColor: '#16a34a',
-    customClass: { popup: 'rounded-2xl shadow-xl' }
   });
 }
 
 function showConfirm(title, text = '', confirmText = 'Подтвердить') {
   return Swal.fire({
+    ...SWAL_BASE_CONFIG,
     icon: 'warning',
     title,
     text,
     showCancelButton: true,
-    confirmButtonColor: '#16a34a',
-    cancelButtonColor: '#94a3b8',
     confirmButtonText: confirmText,
     cancelButtonText: 'Отмена',
-    customClass: { popup: 'rounded-2xl shadow-xl' }
   });
+}
+
+// Инициализация выдвижного меню на узких экранах
+function setupMobileMenu() {
+  const btn = document.getElementById('mobile-menu-btn');
+  const drawer = document.getElementById('mobile-menu-drawer');
+  const closeBtn = document.getElementById('mobile-menu-close');
+  const backdrop = document.getElementById('mobile-menu-backdrop');
+
+  if (!btn || !drawer) return;
+
+  const openDrawer = () => {
+    drawer.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+  };
+
+  const closeDrawer = () => {
+    drawer.classList.add('hidden');
+    document.body.style.overflow = '';
+  };
+
+  if (!btn.dataset.bound) {
+    btn.addEventListener('click', openDrawer);
+    closeBtn?.addEventListener('click', closeDrawer);
+    backdrop?.addEventListener('click', closeDrawer);
+    drawer.querySelectorAll('a').forEach(link => {
+      link.addEventListener('click', closeDrawer);
+    });
+    btn.dataset.bound = '1';
+  }
 }
 
 // Обновление навигационной панели на страницах
 function updateNavigation() {
   const user = getUser();
   const navAuthContainer = document.getElementById('nav-auth-container');
+  const mobileAuthContainer = document.getElementById('mobile-nav-auth-container');
   const adminNavLink = document.getElementById('nav-admin-link');
   const cabinetNavLink = document.getElementById('nav-cabinet-link');
+  const mobileAdminLink = document.getElementById('mobile-nav-admin-link');
+  const mobileCabinetLink = document.getElementById('mobile-nav-cabinet-link');
 
-  if (adminNavLink) {
-    if (user && (user.role_name === 'admin' || user.role_name === 'venue_manager')) {
-      adminNavLink.classList.remove('hidden');
-    } else {
-      adminNavLink.classList.add('hidden');
-    }
-  }
+  const isAdminOrManager = user && (user.role_name === 'admin' || user.role_name === 'venue_manager');
 
-  if (cabinetNavLink) {
-    if (user) {
-      cabinetNavLink.classList.remove('hidden');
-    } else {
-      cabinetNavLink.classList.add('hidden');
-    }
-  }
+  [adminNavLink, mobileAdminLink].forEach(el => {
+    if (!el) return;
+    el.classList.toggle('hidden', !isAdminOrManager);
+  });
+
+  [cabinetNavLink, mobileCabinetLink].forEach(el => {
+    if (!el) return;
+    el.classList.toggle('hidden', !user);
+  });
 
   if (navAuthContainer) {
     if (user) {
       const roleBadges = {
-        teacher: 'bg-[#dcfce7] text-[#166534]',
-        school_admin: 'bg-emerald-100 text-emerald-800',
-        venue_manager: 'bg-amber-100 text-amber-800',
+        teacher: 'bg-[#DCFCE7] text-[#166534]',
+        school_admin: 'bg-[#DCFCE7] text-[#166534]',
+        venue_manager: 'bg-[#FEF3C7] text-[#B45309]',
         admin: 'bg-[#166534] text-white',
       };
       const roleTitles = {
@@ -177,19 +218,19 @@ function updateNavigation() {
         admin: 'Администратор',
       };
 
-      const badgeClass = roleBadges[user.role_name] || 'bg-slate-100 text-slate-800';
+      const badgeClass = roleBadges[user.role_name] || 'bg-[#F3F4F6] text-[#6B7280]';
       const roleTitle = roleTitles[user.role_name] || user.role_name;
 
       navAuthContainer.innerHTML = `
         <div class="flex items-center gap-3">
-          <a href="/cabinet.html" class="flex flex-col text-right hover:opacity-80 transition">
-            <span class="text-sm font-semibold text-slate-800 leading-tight">${escapeHtml(user.full_name)}</span>
-            <span class="text-xs text-slate-500">${escapeHtml(user.organization_name || 'Муниципалитет')}</span>
+          <a href="/cabinet.html" class="hidden sm:flex flex-col text-right hover:opacity-80 transition">
+            <span class="text-sm font-medium text-[#1A1A1A] leading-tight">${escapeHtml(user.full_name)}</span>
+            <span class="text-xs text-[#6B7280]">${escapeHtml(user.organization_name || 'Муниципалитет')}</span>
           </a>
-          <span class="px-2.5 py-0.5 text-xs font-medium rounded-full ${badgeClass}">${roleTitle}</span>
-          <button id="logout-btn" class="p-2 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition" title="Выйти из системы">
+          <span class="hidden sm:inline-flex px-2.5 py-1 text-xs font-medium rounded-full ${badgeClass}">${roleTitle}</span>
+          <button id="logout-btn" class="min-h-[40px] min-w-[40px] inline-flex items-center justify-center text-[#6B7280] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-xl transition" title="Выйти из системы">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
             </svg>
           </button>
         </div>
@@ -203,13 +244,42 @@ function updateNavigation() {
       });
     } else {
       navAuthContainer.innerHTML = `
-        <div class="flex items-center gap-2">
-          <a href="/login.html" class="px-4 py-2 text-sm font-medium text-slate-700 hover:text-[#16a34a] transition">Вход</a>
-          <a href="/login.html?tab=register" class="px-4 py-2 text-sm font-medium text-white bg-[#16a34a] hover:bg-[#15803d] rounded-lg shadow-sm transition">Регистрация</a>
+        <div class="hidden sm:flex items-center gap-2">
+          <a href="/login.html" class="px-4 min-h-[40px] inline-flex items-center justify-center text-sm font-medium text-[#1A1A1A] bg-[#F3F4F6] hover:bg-[#E5E7EB] rounded-xl transition">Войти</a>
+          <a href="/login.html?tab=register" class="px-4 min-h-[40px] inline-flex items-center justify-center text-sm font-medium text-white bg-[#16A34A] hover:bg-[#15803D] rounded-xl transition">Регистрация</a>
         </div>
       `;
     }
   }
+
+  if (mobileAuthContainer) {
+    if (user) {
+      mobileAuthContainer.innerHTML = `
+        <div class="pt-4 border-t border-[#E5E7EB] space-y-3">
+          <div>
+            <div class="text-sm font-semibold text-[#1A1A1A]">${escapeHtml(user.full_name)}</div>
+            <div class="text-xs text-[#6B7280]">${escapeHtml(user.organization_name || 'Муниципалитет')}</div>
+          </div>
+          <button id="mobile-logout-btn" class="w-full min-h-[48px] px-4 text-sm font-semibold text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-xl transition">
+            Выйти из системы
+          </button>
+        </div>
+      `;
+      document.getElementById('mobile-logout-btn')?.addEventListener('click', () => {
+        clearAuth();
+        window.location.href = '/index.html';
+      });
+    } else {
+      mobileAuthContainer.innerHTML = `
+        <div class="pt-4 border-t border-[#E5E7EB] flex flex-col gap-2">
+          <a href="/login.html" class="w-full min-h-[48px] inline-flex items-center justify-center text-sm font-semibold text-[#1A1A1A] bg-[#F3F4F6] rounded-xl">Войти</a>
+          <a href="/login.html?tab=register" class="w-full min-h-[48px] inline-flex items-center justify-center text-sm font-semibold text-white bg-[#16A34A] rounded-xl">Регистрация</a>
+        </div>
+      `;
+    }
+  }
+
+  setupMobileMenu();
 }
 
 // Экранирование HTML для предотвращения XSS

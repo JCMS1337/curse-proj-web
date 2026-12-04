@@ -12,9 +12,15 @@ const venueRoutes = require('./src/routes/venueRoutes');
 const bookingRoutes = require('./src/routes/bookingRoutes');
 const adminRoutes = require('./src/routes/adminRoutes');
 const venueController = require('./src/controllers/venueController');
+const { validate, feedbackSchema } = require('./src/middleware/validate');
 
 // Импорт централизованного обработчика ошибок
 const { errorHandler } = require('./src/middleware/errorHandler');
+
+if (!process.env.JWT_SECRET && process.env.NODE_ENV !== 'test') {
+  console.error('[КРИТИЧЕСКАЯ ОШИБКА] Переменная окружения JWT_SECRET не задана. Запуск сервера в рабочем режиме невозможен.');
+  process.exit(1);
+}
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -58,6 +64,7 @@ app.get('/api/health', (req, res) => {
 // Подключение API маршрутов
 app.get('/api/sport-types', venueController.getSportTypes);
 app.get('/sport-types', venueController.getSportTypes);
+app.post('/api/feedback', validate(feedbackSchema), venueController.submitFeedback);
 app.use('/api/auth', authRoutes);
 app.use('/api/venues', venueRoutes);
 app.use('/api/bookings', bookingRoutes);

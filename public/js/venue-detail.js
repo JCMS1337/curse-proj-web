@@ -6,6 +6,7 @@ let venueId = null;
 let currentVenue = null;
 let currentPhotosList = [];
 let currentAvailability = null;
+let myBookingsForVenue = [];
 let selectedDateStr = null;
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -99,26 +100,26 @@ async function loadVenueDetails() {
 
     const thumbContainer = document.getElementById('thumbnails-container');
     thumbContainer.innerHTML = photos.map((p, idx) => `
-      <button type="button" class="w-24 aspect-[4/3] rounded-lg overflow-hidden border-2 flex-shrink-0 transition ${idx === 0 ? 'border-[#16a34a] ring-2 ring-[#d1fae5]' : 'border-transparent hover:border-slate-300'}"
+      <button type="button" class="w-24 aspect-[4/3] rounded-xl overflow-hidden border-2 flex-shrink-0 transition ${idx === 0 ? 'border-[#16A34A]' : 'border-transparent hover:border-[#E5E7EB]'}"
               onclick="selectPhotoByIndex(${idx}, this)">
         <img src="${p.photo_url}" alt="Миниатюра" loading="lazy" width="96" height="72" onerror="this.onerror=null; this.src='${defaultPhoto}';" class="w-full h-full object-cover">
       </button>
     `).join('');
 
-    // Оборудование
+    // Оборудование строками
     const eqGrid = document.getElementById('equipment-grid');
     if (currentVenue.equipment && currentVenue.equipment.length > 0) {
       eqGrid.innerHTML = currentVenue.equipment.map(eq => `
-        <div class="p-3.5 rounded-xl border border-slate-100 bg-slate-50 flex flex-col justify-between">
-          <span class="font-bold text-slate-800 text-xs">${escapeHtml(eq.name)}</span>
-          <div class="mt-2 flex items-center justify-between text-[11px]">
-            <span class="text-slate-500 font-medium">Кол-во: <b class="text-slate-700">${eq.quantity}</b></span>
-            <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-medium">${escapeHtml(eq.condition)}</span>
+        <div class="py-3 border-b border-[#E5E7EB] last:border-b-0 flex items-center justify-between gap-4 text-sm">
+          <span class="font-medium text-[#1A1A1A]">${escapeHtml(eq.name)}</span>
+          <div class="flex items-center gap-3 flex-shrink-0">
+            <span class="text-xs text-[#6B7280]">Кол-во: <b class="text-[#1A1A1A]">${eq.quantity}</b></span>
+            <span class="sb-badge sb-badge-success">${escapeHtml(eq.condition)}</span>
           </div>
         </div>
       `).join('');
     } else {
-      eqGrid.innerHTML = `<div class="col-span-4 text-xs text-slate-400">Сведения об инвентаре отсутствуют.</div>`;
+      eqGrid.innerHTML = `<div class="py-4 text-sm text-[#6B7280]">Сведения об инвентаре отсутствуют.</div>`;
     }
 
   } catch (err) {
@@ -158,9 +159,11 @@ function selectPhotoByIndex(idx, btn) {
   updatePhotoCredit(p);
 
   document.querySelectorAll('#thumbnails-container button').forEach(b => {
-    b.classList.remove('border-[#16a34a]', 'ring-2', 'ring-[#d1fae5]');
+    b.classList.remove('border-[#16A34A]');
+    b.classList.add('border-transparent');
   });
-  btn.classList.add('border-[#16a34a]', 'ring-2', 'ring-[#d1fae5]');
+  btn.classList.remove('border-transparent');
+  btn.classList.add('border-[#16A34A]');
 }
 
 // Загрузка доступности на выбранную дату
@@ -174,6 +177,17 @@ async function loadAvailability() {
 
     const res = await api.get(`/venues/${venueId}/availability`, { params: { from, to } });
     currentAvailability = res.data;
+
+    if (isAuthenticated()) {
+      try {
+        const myRes = await api.get('/bookings/my');
+        myBookingsForVenue = (myRes.data || []).filter(b => Number(b.venue_id) === Number(venueId) && b.status !== 'cancelled');
+      } catch (e) {
+        myBookingsForVenue = [];
+      }
+    } else {
+      myBookingsForVenue = [];
+    }
 
     renderSlotsGrid();
   } catch (err) {
@@ -218,32 +232,35 @@ function renderSlotsGrid() {
     if (conflictBlock) {
       status = 'blocked';
       label = 'Ремонт';
-      info = conflictBlock.reason;
+      info = conflictBlock.reason || 'Техническое обслуживание';
     } else if (conflictBooking) {
       status = 'booked';
-      label = 'Занято';
-      info = `${conflictBooking.organization_name || 'Бронь'}: ${conflictBooking.purpose}`;
+      const ownBooking = myBookingsForVenue.find(mb => Number(mb.id) === Number(conflictBooking.id));
+      if (ownBooking) {
+        label = 'Ваша бронь';
+        info = ownBooking.purpose || 'Ваше бронирование';
+      } else {
+        label = 'Занято';
+        info = 'Время занято';
+      }
     }
 
     const slotEl = document.createElement('div');
-    slotEl.className = `time-slot p-2.5 rounded-xl border text-center transition flex flex-col justify-between min-h-[70px] ${
+    slotEl.className = `time-slot p-3 rounded-xl border text-center transition flex flex-col justify-between min-h-[72px] ${
       status === 'available'
-        ? 'available bg-[#dcfce7] border-[#86efac] text-[#166534] hover:bg-emerald-200 cursor-pointer'
+        ? 'available bg-white border-[#E5E7EB] text-[#1A1A1A] cursor-pointer'
         : status === 'blocked'
-        ? 'bg-[#fef3c7] border-amber-300 text-[#b45309] cursor-not-allowed opacity-90'
-        : 'bg-[#fecaca] border-red-300 text-[#991b1b] cursor-not-allowed opacity-90'
+        ? 'bg-[#FEF3C7] border-[#FDE68A] text-[#B45309] cursor-not-allowed'
+        : 'bg-[#F3F4F6] border-[#E5E7EB] text-[#6B7280] cursor-not-allowed'
     }`;
 
     slotEl.title = info || `${startHourStr} - ${endHourStr}: Свободно для бронирования`;
 
     slotEl.innerHTML = `
-      <span class="text-xs font-bold">${startHourStr} - ${endHourStr}</span>
-      <span class="text-[10px] font-semibold mt-1 px-1.5 py-0.5 rounded ${
-        status === 'available' ? 'bg-[#bbf7d0] text-[#166534]' : status === 'blocked' ? 'bg-amber-200 text-[#b45309]' : 'bg-red-200 text-[#991b1b]'
-      }">
+      <span class="text-xs font-semibold">${startHourStr} – ${endHourStr}</span>
+      <span class="text-[11px] font-medium mt-1">
         ${label}
       </span>
-      ${info ? `<span class="text-[9px] truncate mt-0.5 block text-slate-500">${escapeHtml(info)}</span>` : ''}
     `;
 
     if (status === 'available') {
@@ -272,13 +289,13 @@ async function handleBookingSubmit(e) {
 
   if (!isAuthenticated()) {
     Swal.fire({
+      ...SWAL_BASE_CONFIG,
       icon: 'info',
       title: 'Требуется авторизация',
       text: 'Для бронирования муниципальной площадки необходимо войти в систему под учетной записью учителя или тренера.',
       showCancelButton: true,
       confirmButtonText: 'Войти в систему',
       cancelButtonText: 'Отмена',
-      confirmButtonColor: '#16a34a',
     }).then((res) => {
       if (res.isConfirmed) {
         window.location.href = `/login.html?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`;
@@ -294,6 +311,11 @@ async function handleBookingSubmit(e) {
 
   if (!startTime || !endTime || !purpose || isNaN(participantsCount)) {
     showError('Заполните все поля', 'Пожалуйста, укажите время начала, окончания, цель и количество участников.');
+    return;
+  }
+
+  if (participantsCount < 1 || participantsCount > 200) {
+    showError('Некорректное количество участников', 'Укажите целое число участников от 1 до 200.');
     return;
   }
 
@@ -323,17 +345,16 @@ async function handleBookingSubmit(e) {
     });
 
     await Swal.fire({
+      ...SWAL_BASE_CONFIG,
       icon: 'success',
-      title: 'Площадка забронирована!',
+      title: 'Площадка забронирована',
       html: `
-        <p class="text-sm text-slate-600 mb-2">Ваша заявка успешно зарегистрирована в системе.</p>
-        <p class="text-xs text-slate-500">Дата: <b>${selectedDateStr}</b>, время: <b>${startTime} - ${endTime}</b></p>
+        <p class="text-sm text-[#1A1A1A] mb-2">Заявка зарегистрирована в системе.</p>
+        <p class="text-xs text-[#6B7280]">Дата: <b>${selectedDateStr}</b>, время: <b>${startTime} – ${endTime}</b></p>
       `,
       confirmButtonText: 'Перейти в личный кабинет',
       showCancelButton: true,
       cancelButtonText: 'Остаться здесь',
-      confirmButtonColor: '#16a34a',
-      cancelButtonColor: '#94a3b8',
     }).then((action) => {
       if (action.isConfirmed) {
         window.location.href = '/cabinet.html';

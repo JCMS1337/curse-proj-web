@@ -7,6 +7,12 @@ const jwt = require('jsonwebtoken');
 const db = require('../config/db');
 const { AppError } = require('./errorHandler');
 
+function getJwtSecret() {
+  if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
+  if (process.env.NODE_ENV === 'test') return 'test_jwt_secret_sportbook';
+  throw new AppError('Сервер не настроен: отсутствует секретный ключ JWT_SECRET', 500);
+}
+
 async function authenticate(req, res, next) {
   try {
     const authHeader = req.headers.authorization;
@@ -15,7 +21,7 @@ async function authenticate(req, res, next) {
     }
 
     const token = authHeader.split(' ')[1];
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'super_secret_jwt_key_sport_booking_2026_coursework');
+    const decoded = jwt.verify(token, getJwtSecret());
 
     // Получаем актуальные данные пользователя из БД
     const result = await db.query(
@@ -47,7 +53,7 @@ async function optionalAuthenticate(req, res, next) {
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith('Bearer ')) {
       const token = authHeader.split(' ')[1];
-      const decoded = jwt.verify(token, process.env.JWT_SECRET || 'super_secret_jwt_key_sport_booking_2026_coursework');
+      const decoded = jwt.verify(token, getJwtSecret());
       const result = await db.query(
         `SELECT u.id, u.email, u.last_name, u.first_name, u.patronymic,
                 CONCAT_WS(' ', u.last_name, u.first_name, u.patronymic) AS full_name,

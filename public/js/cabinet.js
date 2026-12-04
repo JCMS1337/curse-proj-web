@@ -60,12 +60,15 @@ function switchTab(tab) {
   const tabUpcoming = document.getElementById('tab-upcoming');
   const tabHistory = document.getElementById('tab-history');
 
+  const activeCls = 'px-4 py-2 text-sm font-semibold text-[#1A1A1A] bg-white border border-[#E5E7EB] rounded-lg transition flex items-center gap-2';
+  const inactiveCls = 'px-4 py-2 text-sm font-medium text-[#6B7280] hover:text-[#1A1A1A] rounded-lg transition flex items-center gap-2';
+
   if (tab === 'upcoming') {
-    tabUpcoming.className = 'pb-3 text-sm font-bold text-[#16a34a] border-b-2 border-[#16a34a] transition flex items-center gap-2';
-    tabHistory.className = 'pb-3 text-sm font-medium text-slate-500 hover:text-slate-800 transition flex items-center gap-2';
+    tabUpcoming.className = activeCls;
+    tabHistory.className = inactiveCls;
   } else {
-    tabHistory.className = 'pb-3 text-sm font-bold text-[#16a34a] border-b-2 border-[#16a34a] transition flex items-center gap-2';
-    tabUpcoming.className = 'pb-3 text-sm font-medium text-slate-500 hover:text-slate-800 transition flex items-center gap-2';
+    tabHistory.className = activeCls;
+    tabUpcoming.className = inactiveCls;
   }
 
   renderBookingsList();
@@ -143,62 +146,64 @@ function renderBookingsList() {
 
     let statusBadge = '';
     if (isCancelled) {
-      statusBadge = '<span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-rose-100 text-rose-700">Отменено</span>';
+      statusBadge = '<span class="sb-badge sb-badge-neutral">Отменено</span>';
+    } else if (b.status === 'pending') {
+      statusBadge = '<span class="sb-badge sb-badge-warning">Ожидает</span>';
     } else if (isPast) {
-      statusBadge = '<span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-slate-100 text-slate-600">Завершено</span>';
+      statusBadge = '<span class="sb-badge sb-badge-neutral">Завершено</span>';
     } else {
-      statusBadge = '<span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-100 text-emerald-800">Подтверждено</span>';
+      statusBadge = '<span class="sb-badge sb-badge-success">Подтверждено</span>';
     }
 
     const photoUrl = b.venue_photo_url || '/img/hero-banner.svg';
 
     return `
-      <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm hover:shadow transition flex flex-col md:flex-row md:items-center justify-between gap-5">
+      <div class="sb-card p-5 flex flex-col md:flex-row md:items-center justify-between gap-5">
         <div class="flex items-start gap-4">
-          <img src="${escapeHtml(photoUrl)}" alt="${escapeHtml(b.venue_name)}" class="w-20 h-20 rounded-xl object-cover border border-slate-100 flex-shrink-0">
+          <img src="${escapeHtml(photoUrl)}" alt="${escapeHtml(b.venue_name)}" class="w-20 h-20 rounded-xl object-cover border border-[#E5E7EB] flex-shrink-0 bg-[#F3F4F6]">
           <div>
-            <div class="flex items-center gap-2 flex-wrap">
-              <h3 class="font-bold text-slate-900 text-base">${escapeHtml(b.venue_name)}</h3>
+            <div class="flex items-center gap-2.5 flex-wrap">
+              <h3 class="font-semibold text-[#1A1A1A] text-base">${escapeHtml(b.venue_name)}</h3>
               ${statusBadge}
             </div>
-            <p class="text-xs text-slate-500 mt-1 flex items-center gap-1.5">
-              <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+            <p class="text-xs text-[#6B7280] mt-1 flex items-center gap-1.5">
+              <svg class="w-3.5 h-3.5 text-[#6B7280] flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
               </svg>
               ${escapeHtml(b.venue_address)} (${escapeHtml(b.sport_type_name)})
             </p>
-            <div class="flex items-center gap-4 text-xs font-medium text-slate-700 mt-2.5">
-              <span class="flex items-center gap-1 text-[#166534]">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            <div class="flex items-center gap-3 text-xs font-medium text-[#1A1A1A] mt-2.5 flex-wrap">
+              <span class="flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5 text-[#16A34A]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
                 </svg>
                 ${dateFormatted}
               </span>
-              <span>•</span>
-              <span class="flex items-center gap-1 text-slate-800">
-                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+              <span class="text-[#6B7280]">•</span>
+              <span class="flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5 text-[#6B7280]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
                 </svg>
                 ${timeFormatted}
               </span>
             </div>
-            <p class="text-xs text-slate-500 mt-1.5">
-              <span class="font-semibold text-slate-600">Цель:</span> ${escapeHtml(b.purpose)} (${b.participants_count} участников)
+            <p class="text-xs text-[#6B7280] mt-1.5">
+              Цель: <span class="text-[#1A1A1A]">${escapeHtml(b.purpose)}</span> (${b.participants_count} участников)
             </p>
           </div>
         </div>
 
-        <div class="flex items-center gap-2 self-end md:self-center">
+        <div class="flex items-center gap-2 self-end md:self-center flex-shrink-0">
           ${!isPast && !isCancelled ? `
-            <button onclick="openRescheduleModal(${b.id}, '${b.start_at}', '${b.end_at}')" class="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition">
+            <button onclick="openRescheduleModal(${b.id}, ${b.venue_id}, '${b.start_at}', '${b.end_at}')" class="sb-btn sb-btn-secondary sb-btn-sm">
               Перенести
             </button>
-            <button onclick="cancelBooking(${b.id})" class="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold rounded-xl transition">
+            <button onclick="cancelBooking(${b.id})" class="sb-btn sb-btn-danger sb-btn-sm">
               Отменить
             </button>
           ` : `
-            <a href="/venue.html?id=${b.venue_id}" class="px-4 py-2 bg-slate-50 hover:bg-slate-100 text-slate-600 border border-slate-200 text-xs font-semibold rounded-xl transition">
+            <a href="/venue.html?id=${b.venue_id}" class="sb-btn sb-btn-outline sb-btn-sm">
               Страница площадки
             </a>
           `}
@@ -226,22 +231,84 @@ async function cancelBooking(id) {
   }
 }
 
-// Открытие модального окна переноса
-function openRescheduleModal(bookingId, startAtIso, endAtIso) {
+// Открытие модального окна переноса с сеткой свободных слотов
+function openRescheduleModal(bookingId, venueId, startAtIso, endAtIso) {
   document.getElementById('reschedule-booking-id').value = bookingId;
+  document.getElementById('reschedule-venue-id').value = venueId;
+  document.getElementById('reschedule-start').value = '';
+  document.getElementById('reschedule-end').value = '';
+  document.getElementById('reschedule-selected-label').textContent = '';
+
+  const today = new Date();
+  const minDateStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
   const startDate = new Date(startAtIso);
-  const endDate = new Date(endAtIso);
+  const dateStr = `${startDate.getFullYear()}-${String(startDate.getMonth() + 1).padStart(2, '0')}-${String(startDate.getDate()).padStart(2, '0')}`;
 
-  const yyyy = startDate.getFullYear();
-  const mm = String(startDate.getMonth() + 1).padStart(2, '0');
-  const dd = String(startDate.getDate()).padStart(2, '0');
-
-  document.getElementById('reschedule-date').value = `${yyyy}-${mm}-${dd}`;
-  document.getElementById('reschedule-start').value = startDate.toTimeString().slice(0, 5);
-  document.getElementById('reschedule-end').value = endDate.toTimeString().slice(0, 5);
+  const dateInput = document.getElementById('reschedule-date');
+  dateInput.min = minDateStr;
+  dateInput.value = dateStr < minDateStr ? minDateStr : dateStr;
 
   document.getElementById('reschedule-modal').classList.remove('hidden');
+  loadRescheduleSlots(venueId, dateInput.value, bookingId);
+}
+
+async function loadRescheduleSlots(venueId, dateStr, currentBookingId) {
+  const grid = document.getElementById('reschedule-slots-grid');
+  grid.innerHTML = '<div class="col-span-full text-center py-4 text-xs text-slate-400">Загрузка слотов...</div>';
+  document.getElementById('reschedule-start').value = '';
+  document.getElementById('reschedule-end').value = '';
+  document.getElementById('reschedule-selected-label').textContent = '';
+
+  try {
+    const from = `${dateStr}T00:00:00Z`;
+    const to = `${dateStr}T23:59:59Z`;
+    const res = await api.get(`/venues/${venueId}/availability`, { params: { from, to } });
+    const bookings = (res.data?.bookings || []).filter(b => Number(b.id) !== Number(currentBookingId));
+    const blocks = res.data?.blocks || [];
+    const now = new Date();
+
+    grid.innerHTML = '';
+    for (let hour = 8; hour < 22; hour++) {
+      const startHourStr = String(hour).padStart(2, '0') + ':00';
+      const endHourStr = String(hour + 1).padStart(2, '0') + ':00';
+      const slotStart = new Date(`${dateStr}T${startHourStr}:00`);
+      const slotEnd = new Date(`${dateStr}T${endHourStr}:00`);
+
+      const isPastSlot = slotStart <= now;
+      const conflictBlock = blocks.find(blk => new Date(blk.start_at) < slotEnd && new Date(blk.end_at) > slotStart);
+      const conflictBooking = bookings.find(b => new Date(b.start_at) < slotEnd && new Date(b.end_at) > slotStart);
+
+      const isBusy = isPastSlot || !!conflictBlock || !!conflictBooking;
+      const statusText = conflictBlock ? 'Ремонт' : conflictBooking ? 'Занято' : isPastSlot ? 'Прошло' : 'Свободно';
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.disabled = isBusy;
+      btn.className = isBusy
+        ? 'p-2.5 rounded-xl border border-[#E5E7EB] bg-[#F3F4F6] text-[#6B7280] text-xs cursor-not-allowed text-center'
+        : 'reschedule-slot-btn p-2.5 rounded-xl border border-[#E5E7EB] bg-white text-[#1A1A1A] hover:border-[#16A34A] text-xs font-medium text-center transition';
+      btn.innerHTML = `<span class="block font-semibold">${startHourStr}–${endHourStr}</span><span class="text-[11px] opacity-80">${escapeHtml(statusText)}</span>`;
+
+      if (!isBusy) {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.reschedule-slot-btn').forEach(el => {
+            el.classList.remove('bg-[#16A34A]', 'border-[#16A34A]', 'text-white');
+            el.classList.add('bg-white', 'border-[#E5E7EB]', 'text-[#1A1A1A]');
+          });
+          btn.classList.remove('bg-white', 'border-[#E5E7EB]', 'text-[#1A1A1A]');
+          btn.classList.add('bg-[#16A34A]', 'border-[#16A34A]', 'text-white');
+          document.getElementById('reschedule-start').value = startHourStr;
+          document.getElementById('reschedule-end').value = endHourStr;
+          document.getElementById('reschedule-selected-label').textContent = `Выбран интервал: ${startHourStr} – ${endHourStr}`;
+        });
+      }
+
+      grid.appendChild(btn);
+    }
+  } catch (err) {
+    grid.innerHTML = '<div class="col-span-full text-center py-4 text-xs text-red-500">Ошибка загрузки слотов</div>';
+  }
 }
 
 function closeRescheduleModal() {
@@ -250,6 +317,14 @@ function closeRescheduleModal() {
 
 // Сохранение нового времени переноса
 function setupRescheduleForm() {
+  document.getElementById('reschedule-date')?.addEventListener('change', (e) => {
+    const venueId = document.getElementById('reschedule-venue-id').value;
+    const bookingId = document.getElementById('reschedule-booking-id').value;
+    if (venueId && e.target.value) {
+      loadRescheduleSlots(venueId, e.target.value, bookingId);
+    }
+  });
+
   document.getElementById('reschedule-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
 
@@ -257,6 +332,11 @@ function setupRescheduleForm() {
     const dateStr = document.getElementById('reschedule-date').value;
     const startStr = document.getElementById('reschedule-start').value;
     const endStr = document.getElementById('reschedule-end').value;
+
+    if (!startStr || !endStr) {
+      showError('Выберите интервал', 'Пожалуйста, нажмите на свободный часовой слот в сетке.');
+      return;
+    }
 
     const startAt = new Date(`${dateStr}T${startStr}:00`).toISOString();
     const endAt = new Date(`${dateStr}T${endStr}:00`).toISOString();

@@ -46,6 +46,9 @@ async function testDatabaseIntegrity() {
       'venue_photos',
       'venue_blocks',
       'bookings',
+      'venue_managers',
+      'feedback',
+      'audit_logs',
       'schema_migrations',
     ];
 
@@ -196,6 +199,45 @@ async function testDatabaseIntegrity() {
       }
     } else {
       console.log('  [ПРЕДУПРЕЖДЕНИЕ] Нет существующих блокировок для проверки триггера.\n');
+    }
+
+    // 7. Проверка таблицы venue_managers, её внешних ключей и миграции 010 (feedback)
+    console.log('8. Проверка таблицы venue_managers, внешних ключей и миграции 010...');
+    const migRes = await client.query(
+      `SELECT filename FROM schema_migrations WHERE filename IN ('009_venue_managers.sql', '010_feedback.sql') ORDER BY filename`
+    );
+    const migNames = migRes.rows.map(r => r.filename);
+    if (!migNames.includes('009_venue_managers.sql') || !migNames.includes('010_feedback.sql')) {
+      console.error('  [ОШИБКА] Миграции 009 или 010 не применены!');
+      hasErrors = true;
+    } else {
+      console.log('  [УСПЕХ] Миграции 009_venue_managers.sql и 010_feedback.sql зафиксированы в schema_migrations.');
+    }
+
+    const fkRes = await client.query(`
+      SELECT kcu.column_name, ccu.table_name AS foreign_table_name
+      FROM information_schema.table_constraints tc
+      JOIN information_schema.key_column_usage kcu ON tc.constraint_name = kcu.constraint_name
+      JOIN information_schema.constraint_column_usage ccu ON tc.constraint_name = ccu.constraint_name
+      WHERE tc.table_name = 'venue_managers' AND tc.constraint_type = 'FOREIGN KEY'
+    `);
+    const fkMap = Object.fromEntries(fkRes.rows.map(r => [r.column_name, r.foreign_table_name]));
+    if (fkMap.user_id !== 'users' || fkMap.venue_id !== 'venues') {
+      console.error('  [ОШИБКА] Внешние ключи таблицы venue_managers некорректны!');
+      hasErrors = true;
+    } else {
+      console.log('  [УСПЕХ] Внешние ключи venue_managers (user_id -> users, venue_id -> venues) присутствуют.');
+    }
+
+    const fbCols = await client.query(`
+      SELECT column_name FROM information_schema.columns WHERE table_name = 'feedback'
+    `);
+    const fbColNames = fbCols.rows.map(r => r.column_name);
+    if (!['id', 'name', 'email', 'message', 'created_at'].every(c => fbColNames.includes(c))) {
+      console.error('  [ОШИБКА] Структура таблицы feedback неполная!');
+      hasErrors = true;
+    } else {
+      console.log('  [УСПЕХ] Таблица feedback (миграция 010) содержит все требуемые столбцы.\n');
     }
 
     if (hasErrors) {

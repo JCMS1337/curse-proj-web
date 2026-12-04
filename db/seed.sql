@@ -415,3 +415,12 @@ INSERT INTO bookings (venue_id, user_id, organization_id, start_at, end_at, purp
 (17, 1, 4, (CURRENT_DATE + INTERVAL '2 days' + TIME '13:00:00') AT TIME ZONE 'Asia/Novosibirsk', (CURRENT_DATE + INTERVAL '2 days' + TIME '14:30:00') AT TIME ZONE 'Asia/Novosibirsk', 'Отмененная тренировка из-за погоды', 15, 'cancelled'),
 (21, 2, 10, (CURRENT_DATE + INTERVAL '3 days' + TIME '10:00:00') AT TIME ZONE 'Asia/Novosibirsk', (CURRENT_DATE + INTERVAL '3 days' + TIME '11:30:00') AT TIME ZONE 'Asia/Novosibirsk', 'Волейбольная секция гимназии', 16, 'confirmed'),
 (28, 1, 10, (CURRENT_DATE + INTERVAL '3 days' + TIME '14:00:00') AT TIME ZONE 'Asia/Novosibirsk', (CURRENT_DATE + INTERVAL '3 days' + TIME '15:30:00') AT TIME ZONE 'Asia/Novosibirsk', 'Бег на выносливость 1000м', 25, 'confirmed');
+
+-- 12. Назначение площадок управляющему (venue_manager, user_id = 3)
+INSERT INTO venue_managers (user_id, venue_id) VALUES
+(3, 1),
+(3, 2),
+(3, 3),
+(3, 4),
+(3, 5)
+ON CONFLICT DO NOTHING;

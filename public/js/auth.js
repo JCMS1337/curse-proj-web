@@ -32,14 +32,17 @@ function switchTab(tab) {
   const loginContainer = document.getElementById('login-container');
   const registerContainer = document.getElementById('register-container');
 
+  const activeCls = 'flex-1 min-h-[40px] py-2 text-sm font-semibold text-[#1A1A1A] bg-white border border-[#E5E7EB] rounded-lg transition';
+  const inactiveCls = 'flex-1 min-h-[40px] py-2 text-sm font-medium text-[#6B7280] hover:text-[#1A1A1A] rounded-lg transition';
+
   if (tab === 'login') {
-    tabLogin.className = 'flex-1 py-3 text-sm font-bold text-[#16a34a] border-b-2 border-[#16a34a] bg-white rounded-t-xl transition';
-    tabRegister.className = 'flex-1 py-3 text-sm font-medium text-slate-500 hover:text-slate-800 transition';
+    tabLogin.className = activeCls;
+    tabRegister.className = inactiveCls;
     loginContainer.classList.remove('hidden');
     registerContainer.classList.add('hidden');
   } else {
-    tabRegister.className = 'flex-1 py-3 text-sm font-bold text-[#16a34a] border-b-2 border-[#16a34a] bg-white rounded-t-xl transition';
-    tabLogin.className = 'flex-1 py-3 text-sm font-medium text-slate-500 hover:text-slate-800 transition';
+    tabRegister.className = activeCls;
+    tabLogin.className = inactiveCls;
     loginContainer.classList.add('hidden');
     registerContainer.classList.remove('hidden');
   }

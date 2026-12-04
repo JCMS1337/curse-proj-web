@@ -113,10 +113,32 @@ const changePasswordSchema = {
   }),
 };
 
+// Схема отправки обращения обратной связи
+const feedbackSchema = {
+  body: z.object({
+    name: z.string({ required_error: 'Укажите ваше имя' })
+      .transform(val => (typeof val === 'string' ? val.trim() : ''))
+      .refine(val => val.length >= 2 && val.length <= 150, {
+        message: 'Имя должно содержать от 2 до 150 символов',
+      }),
+    email: z.string({ required_error: 'Укажите контактный email или телефон' })
+      .transform(val => (typeof val === 'string' ? val.trim() : ''))
+      .refine(val => val.length >= 3 && val.length <= 255, {
+        message: 'Контактные данные должны содержать от 3 до 255 символов',
+      }),
+    message: z.string({ required_error: 'Введите текст сообщения' })
+      .transform(val => (typeof val === 'string' ? val.trim() : ''))
+      .refine(val => val.length >= 5 && val.length <= 2000, {
+        message: 'Сообщение должно содержать от 5 до 2000 символов',
+      }),
+  }),
+};
+
 module.exports = {
   validate,
   registerSchema,
   loginSchema,
   updateProfileSchema,
   changePasswordSchema,
+  feedbackSchema,
 };

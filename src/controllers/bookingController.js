@@ -7,6 +7,12 @@ const { z } = require('zod');
 const db = require('../config/db');
 const { AppError } = require('../middleware/errorHandler');
 
+const BOOKING_START_HOUR = 8;
+const BOOKING_END_HOUR = 22;
+const BOOKING_TIMEZONE = 'Asia/Novosibirsk';
+const MIN_BOOKING_MINUTES = 30;
+const MAX_BOOKING_MINUTES = 480;
+
 // Схема валидации создания бронирования
 const createBookingSchema = {
   body: z.object({
@@ -14,7 +20,9 @@ const createBookingSchema = {
     start_at: z.string().refine(val => !isNaN(Date.parse(val)), 'Некорректный формат времени начала (ISO 8601)'),
     end_at: z.string().refine(val => !isNaN(Date.parse(val)), 'Некорректный формат времени окончания (ISO 8601)'),
     purpose: z.string().min(3, 'Укажите цель бронирования (не менее 3 символов)'),
-    participants_count: z.coerce.number().int().positive('Количество участников должно быть больше 0'),
+    participants_count: z.coerce.number().int()
+      .min(1, 'Количество участников должно быть не менее 1')
+      .max(200, 'Количество участников не может превышать 200'),
     organization_id: z.coerce.number().int().positive().optional().nullable(),
   }),
 };
@@ -27,6 +35,70 @@ const rescheduleBookingSchema = {
   }),
 };
 
+function getZonedParts(date, timeZone) {
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  });
+  const parts = Object.fromEntries(
+    formatter.formatToParts(date).map(p => [p.type, p.value])
+  );
+  const hour = Number(parts.hour) === 24 ? 0 : Number(parts.hour);
+  const minute = Number(parts.minute);
+  const second = Number(parts.second);
+  return {
+    dateStr: `${parts.year}-${parts.month}-${parts.day}`,
+    minutesFromMidnight: hour * 60 + minute + (second > 0 ? second / 60 : 0),
+  };
+}
+
+function validateBookingWindow(startDate, endDate, { allowPast = false } = {}) {
+  if (endDate <= startDate) {
+    throw new AppError('Время окончания бронирования должно быть строго позже времени начала', 400);
+  }
+
+  if (!allowPast && startDate.getTime() < Date.now()) {
+    throw new AppError('Нельзя оформить или перенести бронирование на прошедшее время', 400);
+  }
+
+  const durationMinutes = (endDate.getTime() - startDate.getTime()) / (1000 * 60);
+  if (durationMinutes < MIN_BOOKING_MINUTES) {
+    throw new AppError('Минимальная продолжительность бронирования составляет 30 минут', 400);
+  }
+  if (durationMinutes > MAX_BOOKING_MINUTES) {
+    throw new AppError('Максимальная продолжительность бронирования составляет 8 часов', 400);
+  }
+
+  const startParts = getZonedParts(startDate, BOOKING_TIMEZONE);
+  const endParts = getZonedParts(endDate, BOOKING_TIMEZONE);
+
+  if (
+    startParts.dateStr !== endParts.dateStr ||
+    startParts.minutesFromMidnight < BOOKING_START_HOUR * 60 ||
+    endParts.minutesFromMidnight > BOOKING_END_HOUR * 60
+  ) {
+    throw new AppError('Бронирование возможно только в рамках одних суток с 08:00 до 22:00 (Asia/Novosibirsk)', 400);
+  }
+}
+
+async function hasStaffBookingAccess(user, venueId) {
+  if (user.role_name === 'admin') return true;
+  if (user.role_name === 'venue_manager') {
+    const res = await db.query(
+      'SELECT 1 FROM venue_managers WHERE user_id = $1 AND venue_id = $2',
+      [user.id, venueId]
+    );
+    return res.rowCount > 0;
+  }
+  return false;
+}
+
 // Создание нового бронирования
 async function createBooking(req, res, next) {
   try {
@@ -35,18 +107,7 @@ async function createBooking(req, res, next) {
     const startDate = new Date(start_at);
     const endDate = new Date(end_at);
 
-    if (endDate <= startDate) {
-      throw new AppError('Время окончания бронирования должно быть строго позже времени начала', 400);
-    }
-
-    // Проверяем минимальную и максимальную длительность брони (от 30 минут до 8 часов)
-    const durationMinutes = (endDate.getTime() - startDate.getTime()) / (1000 * 60);
-    if (durationMinutes < 30) {
-      throw new AppError('Минимальная продолжительность бронирования составляет 30 минут', 400);
-    }
-    if (durationMinutes > 480) {
-      throw new AppError('Максимальная продолжительность бронирования составляет 8 часов', 400);
-    }
+    validateBookingWindow(startDate, endDate, { allowPast: false });
 
     // Проверяем активность площадки
     const venueCheck = await db.query('SELECT id, is_active, name FROM venues WHERE id = $1', [venue_id]);
@@ -60,7 +121,8 @@ async function createBooking(req, res, next) {
     // Организация пользователя: если передана в теле, берем её, иначе берем из профиля
     const assignedOrgId = organization_id || req.user.organization_id || null;
 
-    // Статус: для учителей и тренеров создаем confirmed, для внешних заявок pending
+    // В таблице bookings значение по умолчанию — 'pending', но через API бронь создаётся сразу 'confirmed',
+    // так как площадки муниципальные и предварительное согласование не требуется; статус 'pending' остаётся доступным администратору.
     const status = 'confirmed';
 
     // Вставка в БД. Если интервал пересекается с существующей бронью или блокировкой,
@@ -126,11 +188,7 @@ async function rescheduleBooking(req, res, next) {
     const startDate = new Date(start_at);
     const endDate = new Date(end_at);
 
-    if (endDate <= startDate) {
-      throw new AppError('Время окончания должно быть позже времени начала', 400);
-    }
-
-    // Проверяем принадлежность бронирования пользователю (или права администратора)
+    // Проверяем принадлежность бронирования пользователю (или права администратора / назначенного управляющего)
     const existing = await db.query('SELECT * FROM bookings WHERE id = $1', [bookingId]);
     if (existing.rowCount === 0) {
       throw new AppError('Бронирование не найдено', 404);
@@ -138,7 +196,7 @@ async function rescheduleBooking(req, res, next) {
 
     const currentBooking = existing.rows[0];
     const isOwner = currentBooking.user_id === req.user.id;
-    const isStaff = ['admin', 'venue_manager'].includes(req.user.role_name);
+    const isStaff = await hasStaffBookingAccess(req.user, currentBooking.venue_id);
 
     if (!isOwner && !isStaff) {
       throw new AppError('У вас нет прав на редактирование этого бронирования', 403);
@@ -147,6 +205,8 @@ async function rescheduleBooking(req, res, next) {
     if (currentBooking.status === 'cancelled') {
       throw new AppError('Нельзя изменить отмененное бронирование', 400);
     }
+
+    validateBookingWindow(startDate, endDate, { allowPast: isStaff });
 
     // Обновляем даты. Ограничение БД гарантирует отсутствие конфликтов с другими слотами
     const updateResult = await db.query(
@@ -182,7 +242,7 @@ async function cancelBooking(req, res, next) {
 
     const currentBooking = existing.rows[0];
     const isOwner = currentBooking.user_id === req.user.id;
-    const isStaff = ['admin', 'venue_manager'].includes(req.user.role_name);
+    const isStaff = await hasStaffBookingAccess(req.user, currentBooking.venue_id);
 
     if (!isOwner && !isStaff) {
       throw new AppError('У вас нет прав на отмену этого бронирования', 403);
@@ -212,6 +272,9 @@ async function cancelBooking(req, res, next) {
 }
 
 module.exports = {
+  BOOKING_START_HOUR,
+  BOOKING_END_HOUR,
+  BOOKING_TIMEZONE,
   createBookingSchema,
   rescheduleBookingSchema,
   createBooking,
